@@ -45,6 +45,18 @@ OUTPUT="$(cd "$2" && pwd -P)"
 TIMESTAMP="$(date -u +%Y%m%d-%H%M%S)"
 RUN_DIR="$(mktemp -d "$OUTPUT/run-$TIMESTAMP-XXXXXX")"
 
+echo "[INFO] Verifying toolchain baseline."
+
+python3 "$SCRIPT_DIR/verify-toolchain.py" || exit 1
+
+echo "[INFO] Capturing pre-assessment provenance."
+
+python3 "$SCRIPT_DIR/generate-assessment-manifest.py" \
+    --source "$SOURCE" \
+    --run-dir "$RUN_DIR" \
+    --stage pre-run || exit 1
+
+
 echo "===================================="
 echo "    WEB VAPT AUTOMATED ASSESSMENT"
 echo "===================================="
@@ -145,6 +157,18 @@ echo ""
 echo "===================================="
 cat "$RUN_DIR/status.tsv"
 echo "===================================="
+
+
+echo "[INFO] Verifying post-assessment toolchain."
+
+python3 "$SCRIPT_DIR/verify-toolchain.py" || exit 1
+
+echo "[INFO] Capturing assessment evidence manifest."
+
+python3 "$SCRIPT_DIR/generate-assessment-manifest.py" \
+    --source "$SOURCE" \
+    --run-dir "$RUN_DIR" \
+    --stage post-run || exit 1
 
 echo "[PASS] Complete VAPT assessment finished."
 echo "[INFO] Results: $RUN_DIR"

@@ -55,7 +55,11 @@ jobs:
         shell: bash
         run: bash 03-scripts/verify-repo-policy.sh
 
-      - name: Run scope validation regression tests
+      - name: Run Python regression tests
         shell: bash
         run: |
-          python3 -m unittest discover -s 06-tests -p 'test_scope_validator.py' -v
+          python3 -m unittest discover -s 06-tests -p 'test_*.py' -v
+
+      - name: Run evidence integrity regression tests
+        shell: bash
+        run: bash 06-tests/test-evidence-integrity.sh

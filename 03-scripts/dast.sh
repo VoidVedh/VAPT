@@ -17,7 +17,15 @@ if ! python3 "$ROOT/03-scripts/validate-scope.py"     --scope "$VAPT_SCOPE_FILE"
 fi
 
 BASE="${1:-$ROOT/engagements/juice-shop-lab/dast-results}"
-IMAGE="ghcr.io/zaproxy/zaproxy:stable"
+if ! IMAGE="$(jq -er '.zap.reference' "$ROOT/05-config/container-images.json")"; then
+    echo "[ERROR] Unable to load pinned ZAP image."
+    exit 1
+fi
+
+if ! printf '%s\n' "$IMAGE" | grep -Eq '^ghcr[.]io/zaproxy/zaproxy@sha256:[a-f0-9]{64}$'; then
+    echo "[ERROR] Invalid ZAP image digest."
+    exit 1
+fi
 NETWORK="vapt-lab"
 
 if ! docker --context colima info >/dev/null 2>&1; then
@@ -40,7 +48,7 @@ echo "[INFO] Reports: $RUN_DIR"
 
 RC=0
 
-docker --context colima run --rm \
+docker --context colima run --rm --pull=never \
     --network "$NETWORK" \
     -v "$RUN_DIR:/zap/wrk:rw" \
     "$IMAGE" bash -c '

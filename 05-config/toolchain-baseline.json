@@ -1,0 +1,68 @@
+{
+  "schema_version": 1,
+  "generated_utc": "2026-12-21T10:47:46.319431+00:00",
+  "platform": "Darwin",
+  "architecture": "arm64",
+  "tools": {
+    "git": {
+      "version": "git version 2.51.2",
+      "executable_sha256": "baab7fd562d162fa75e5ef94170fed067e7c2ef9249b593e24cc9c03f97db968"
+    },
+    "python3": {
+      "version": "Python 3.14.6",
+      "executable_sha256": "4f00ea2ad53d62437a6a3946b73c73614a97e8accdc5b96dc095ea1a0d9c6a56"
+    },
+    "jq": {
+      "version": "jq-1.7.1-apple",
+      "executable_sha256": "e4d3227110f47972f7f026c24f626ecf828081b44005890dcf819244a87a3c0e"
+    },
+    "noir": {
+      "version": "1.6.0",
+      "executable_sha256": "b75ff132b3aca1a421cb4fa179d63837c1651b39dd36fc7dc034581e62b9a87a"
+    },
+    "opengrep": {
+      "version": "2.2.0",
+      "executable_sha256": "d7883ca87e3f6370cf3c86719ac478c688bbc91a6a959b52ed513b4e55f26618"
+    },
+    "trivy": {
+      "version": "Version: 0.77.0",
+      "executable_sha256": "4bace0bdadc0985cb8bc1237bd61ba557c74cfac37760db993f16c2118d1a1a6"
+    },
+    "gitleaks": {
+      "version": "8.30.1",
+      "executable_sha256": "052d18829513f92eb683b63cd15b34d845f9a7adec761fe26cd462eb3c771422"
+    },
+    "docker": {
+      "version": "Docker version 29.10.2, build 57d3ebd50e",
+      "executable_sha256": "62edb4dd83eae75db162b1cdbc66df2ba78aa949a25514d89010a09a79667364"
+    },
+    "colima": {
+      "version": "colima version 0.10.3",
+      "executable_sha256": "11ca1e8385b50922d28d30a709cdd4fc669dedf80f524365d551230e1339a06b"
+    },
+    "node": {
+      "version": "v24.10.0",
+      "executable_sha256": "9e759d34d97af8a71b75854d20af297794611155406997f06d796b5e0f6d573b"
+    },
+    "npm": {
+      "version": "11.19.0",
+      "executable_sha256": "8e5f6f3429f8cdbe693cdc29904e9d5a7b127a494bd15c804bd54c7403bfcbe7"
+    },
+    "php": {
+      "version": "PHP 8.6.0 (cli) (built: Nov 17 2026 14:21:54) (NTS)",
+      "executable_sha256": "8764f0b37ce4ac115795812ad1e44b5c2ab173878092f44e6e71f7bd388135f9"
+    },
+    "composer": {
+      "version": "Composer version 2.11.4 2026-12-09 16:36:26",
+      "executable_sha256": "564e8ef1c09f08d3e3244b652e61379ee5153a8ea014debce0490ac9f81ec8de"
+    },
+    "shellcheck": {
+      "version": "version: 0.12.0",
+      "executable_sha256": "6af507d793f62f5b3ba804d9cf270aa31fb54c6ab5647933205fc9f4db74109b"
+    },
+    "shfmt": {
+      "version": "3.15.0",
+      "executable_sha256": "2462720a5e4cb6f4cfacee567f54a84397a783deaef7d7dabef1512d88718ceb"
+    }
+  }
+}

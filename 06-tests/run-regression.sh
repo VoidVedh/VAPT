@@ -61,6 +61,17 @@ run_test noir-fixtures \
 run_test trivy-fixtures \
     bash 06-tests/test-trivy-fixtures.sh
 
+run_test toolchain-integrity \
+    python3 03-scripts/verify-toolchain.py
+
+run_test evidence-integrity \
+    bash 06-tests/test-evidence-integrity.sh
+
+run_test evidence-redaction \
+    python3 -m unittest discover \
+    -s 06-tests -p 'test_evidence_redaction.py'
+
+
 echo ""
 echo "===================================="
 echo "       VAPT REGRESSION RESULTS"
