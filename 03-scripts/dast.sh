@@ -4,6 +4,18 @@ set -euo pipefail
 umask 077
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+
+# Require explicit authorization for local DAST.
+if [[ -z "${VAPT_SCOPE_FILE:-}" ]]; then
+    echo "[DENIED] VAPT_SCOPE_FILE is required."
+    exit 2
+fi
+
+if ! python3 "$ROOT/03-scripts/validate-scope.py"     --scope "$VAPT_SCOPE_FILE"     --target "http://juice-shop:3000"     --mode baseline; then
+    echo "[DENIED] DAST scope validation failed."
+    exit 2
+fi
+
 BASE="${1:-$ROOT/engagements/juice-shop-lab/dast-results}"
 IMAGE="ghcr.io/zaproxy/zaproxy:stable"
 NETWORK="vapt-lab"

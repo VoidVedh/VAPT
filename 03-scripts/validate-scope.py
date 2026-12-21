@@ -14,6 +14,22 @@ LAB_ORIGINS = {
 LAB_MODES = {"baseline"}
 
 
+def reject_duplicate_keys(pairs):
+    result = {}
+
+    for key, value in pairs:
+        if key in result:
+            raise ValueError("Duplicate JSON keys are not allowed.")
+
+        result[key] = value
+
+    return result
+
+
+def reject_nonfinite_value(value):
+    raise ValueError("Invalid non-finite JSON value.")
+
+
 def validate_scope(scope, target, mode):
     if not isinstance(scope, dict):
         raise ValueError("Invalid scope structure.")
@@ -103,7 +119,9 @@ def main():
 
     try:
         scope = json.loads(
-            Path(args.scope).read_text(encoding="utf-8")
+            Path(args.scope).read_text(encoding="utf-8"),
+            object_pairs_hook=reject_duplicate_keys,
+            parse_constant=reject_nonfinite_value
         )
 
         validate_scope(scope, args.target, args.mode)

@@ -118,5 +118,43 @@ class ScopeValidatorTests(unittest.TestCase):
         self.assertEqual(self.run_validator().returncode, 2)
 
 
+    def run_raw_validator(self, raw):
+        self.scope_path.write_text(raw, encoding="utf-8")
+
+        return subprocess.run(
+            [
+                sys.executable,
+                str(VALIDATOR),
+                "--scope", str(self.scope_path),
+                "--target", "http://juice-shop:3000",
+                "--mode", "baseline"
+            ],
+            capture_output=True,
+            text=True
+        )
+
+    def test_malformed_json(self):
+        result = self.run_raw_validator("{invalid")
+        self.assertEqual(result.returncode, 2)
+
+    def test_duplicate_json_keys(self):
+        result = self.run_raw_validator(
+            '{"schema_version": 1, "schema_version": 1}'
+        )
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("Duplicate JSON keys", result.stdout)
+
+    def test_nonfinite_json_value(self):
+        result = self.run_raw_validator('{"value": NaN}')
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("non-finite", result.stdout)
+
+    def test_expiry_without_timezone(self):
+        self.scope["authorization"]["expires_at"] = (
+            datetime.now() + timedelta(hours=1)
+        ).isoformat()
+        self.assertEqual(self.run_validator().returncode, 2)
+
+
 if __name__ == "__main__":
     unittest.main()
