@@ -1,0 +1,13 @@
+{
+  "schema_version": 1,
+  "engagement_id": "example",
+  "environment": "lab",
+  "authorization": {
+    "approved": false,
+    "approval_reference": "",
+    "expires_at": null
+  },
+  "allowed_origins": [],
+  "allowed_assessment_modes": [],
+  "allow_cross_origin_redirects": false
+}

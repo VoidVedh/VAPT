@@ -54,3 +54,8 @@ jobs:
       - name: Verify repository evidence policy
         shell: bash
         run: bash 03-scripts/verify-repo-policy.sh
+
+      - name: Run scope validation regression tests
+        shell: bash
+        run: |
+          python3 -m unittest discover -s 06-tests -p 'test_scope_validator.py' -v
