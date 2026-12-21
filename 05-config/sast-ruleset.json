@@ -1,0 +1,10 @@
+{
+  "schema_version": 1,
+  "name": "security-audit",
+  "source": "https://semgrep.dev/c/p/security-audit",
+  "sha256": "ad8026f1e25f3150466cd2c1c0097dac8e0c099c5118d7dcd0eed28cbc0e4bcf",
+  "retrieved_at": "2026-12-21T11:27:10Z",
+  "validated_rule_count": 225,
+  "scanner": "opengrep",
+  "scanner_version": "2.2.0"
+}
