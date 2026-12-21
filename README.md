@@ -165,3 +165,43 @@ Appends a containerized OWASP ZAP baseline scan (`ghcr.io/zaproxy/zaproxy:stable
 ### Authorized Testing Only
 
 This repository is intended **strictly for authorized security assessments, internal lab validation, and defensive engineering**. Never run automated scanners or manual testing techniques against any system, API, or codebase without explicit written permission from the asset owner. Automated scanner output is only an input to triage—every reported issue must be manually verified before assigning severity or filing remediation tickets, and all client evidence must remain strictly outside version control.
+
+## Web VAPT Framework
+
+A modular security assessment framework developed
+for authorized web application testing on macOS.
+
+### Features
+
+- Automated SAST, SCA and secret detection
+- Source-based API discovery
+- Optional isolated ZAP baseline assessment
+- Consolidated Markdown, JSON and HTML reporting
+- PHP and React/Express compatibility testing
+- Threat modeling and OWASP-aligned methodology
+
+### Health Check
+
+Run 03-scripts/health-check.sh to verify
+the required tools.
+
+### Assessment
+
+The run-assessment.sh controller accepts a
+source directory and assessment output directory.
+
+The optional --with-dast argument enables
+baseline DAST for the configured Juice Shop lab.
+
+### Documentation
+
+See 01-methodology/ and 04-templates/.
+
+### Security Notice
+
+This framework is intended exclusively for
+authorized security assessments and local
+training environments.
+
+Confidential engagement data must never be
+committed to the repository.
