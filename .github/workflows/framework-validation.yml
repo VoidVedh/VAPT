@@ -1,0 +1,52 @@
+name: VAPT Framework Validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-scripts:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+
+      - name: Install ShellCheck if required
+        run: |
+          if ! command -v shellcheck >/dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y shellcheck
+          fi
+
+      - name: Validate Bash syntax
+        shell: bash
+        run: |
+          for script in 03-scripts/*.sh; do
+            echo "Checking $script"
+            bash -n "$script"
+          done
+
+      - name: Run ShellCheck
+        run: shellcheck 03-scripts/*.sh
+
+      - name: Verify engagement data is excluded
+        shell: bash
+        run: |
+          if [ -n "$(git ls-files -- engagements/)" ]; then
+            echo "Confidential engagement files are tracked."
+            exit 1
+          fi
+
+          git check-ignore -q engagements/ci-test.txt
+
+          echo "Engagement exclusion check passed."
