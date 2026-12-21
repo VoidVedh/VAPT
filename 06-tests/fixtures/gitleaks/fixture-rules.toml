@@ -1,0 +1,7 @@
+title = "VAPT Synthetic Gitleaks Fixture"
+
+[[rules]]
+id = "vapt-fixture-marker"
+description = "Detect synthetic VAPT test marker"
+regex = '''VAPT_FIXTURE_[A-Z]{8}_SAMPLE'''
+keywords = ["VAPT_FIXTURE_"]

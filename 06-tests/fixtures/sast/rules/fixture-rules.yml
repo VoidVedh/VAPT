@@ -1,0 +1,12 @@
+rules:
+  - id: fixture-php-direct-eval
+    languages: [php]
+    message: Direct eval usage detected in PHP fixture.
+    severity: WARNING
+    pattern: eval(...)
+
+  - id: fixture-js-direct-eval
+    languages: [javascript]
+    message: Direct eval usage detected in JavaScript fixture.
+    severity: WARNING
+    pattern: eval(...)
