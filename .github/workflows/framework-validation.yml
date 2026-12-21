@@ -50,3 +50,7 @@ jobs:
           git check-ignore -q engagements/ci-test.txt
 
           echo "Engagement exclusion check passed."
+
+      - name: Verify repository evidence policy
+        shell: bash
+        run: bash 03-scripts/verify-repo-policy.sh
