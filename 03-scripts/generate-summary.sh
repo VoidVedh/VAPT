@@ -29,7 +29,18 @@ SAST_COUNT=$(jq -er '.results | if type == "array" then length else error("Inval
 
 SAST_ERRORS=$(jq -er '.errors | if type == "array" then length else error("Invalid SAST errors") end' "$SAST")
 
-SCA_COUNT=$(jq -er '.Results | if type == "array" then [.[] | .Vulnerabilities[]?] | length else error("Invalid Trivy report") end' "$SCA")
+SCA_COUNT=$(jq -er 'if type != "object" then
+    error("Invalid Trivy report")
+elif (.Results | type) == "array" then
+    [.Results[]? | .Vulnerabilities[]?] | length
+elif .Results == null
+     and .SchemaVersion == 2
+     and (.ArtifactName | type) == "string"
+     and (.ArtifactType | type) == "string" then
+    0
+else
+    error("Invalid Trivy report")
+end' "$SCA")
 
 SECRET_COUNT=$(jq -er 'if type == "array" then length else error("Invalid Gitleaks report") end' "$SECRETS")
 
@@ -81,6 +92,11 @@ ${CATEGORIES:-No entries reported}
 - Confidential evidence must remain outside GitHub.
 
 EOF
+
+if jq -e '((.Results // []) | length) == 0' "$SCA" >/dev/null; then
+    printf '\n## SCA coverage warning\n\nNo dependency result entries were returned. Zero reported vulnerabilities does not establish dependency security.\n' >> "$REPORT"
+    echo "[WARNING] No SCA result entries returned."
+fi
 
 echo "[PASS] Assessment summary generated."
 echo "[INFO] Report: $REPORT"
