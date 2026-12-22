@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 
+import argparse
 import hashlib
+import os
 import json
 import platform
 import shutil
@@ -8,26 +10,11 @@ import subprocess
 
 from datetime import datetime, timezone
 from pathlib import Path
+from toolchain_profiles import select_profile
 
 ROOT = Path(__file__).resolve().parents[1]
 
-TOOLS = {
-    "git": ["git", "--version"],
-    "python3": ["python3", "--version"],
-    "jq": ["jq", "--version"],
-    "noir": ["noir", "--version"],
-    "opengrep": ["opengrep", "--version"],
-    "trivy": ["trivy", "--version"],
-    "gitleaks": ["gitleaks", "version"],
-    "docker": ["docker", "--version"],
-    "colima": ["colima", "version"],
-    "node": ["node", "--version"],
-    "npm": ["npm", "--version"],
-    "php": ["php", "--version"],
-    "composer": ["composer", "--version"],
-    "shellcheck": ["shellcheck", "--version"],
-    "shfmt": ["shfmt", "--version"]
-}
+PROFILE, TOOLS, output = select_profile()
 
 
 def checksum(path):
@@ -40,7 +27,13 @@ def checksum(path):
     return digest.hexdigest()
 
 
+parser = argparse.ArgumentParser()
+parser.add_argument("--replace", action="store_true")
+args = parser.parse_args()
+os.umask(0o077)
+
 inventory = {
+    "profile": PROFILE,
     "schema_version": 1,
     "generated_utc": datetime.now(timezone.utc).isoformat(),
     "platform": platform.system(),
@@ -98,12 +91,19 @@ if failed:
         f"[ERROR] {failed} tool checks failed. Inventory not written."
     )
 
-output = ROOT / "05-config" / "toolchain-baseline.json"
 output.parent.mkdir(parents=True, exist_ok=True)
 
-output.write_text(
-    json.dumps(inventory, indent=2) + "\n",
-    encoding="utf-8"
-)
+try:
+    with output.open(
+        "w" if args.replace else "x",
+        encoding="utf-8"
+    ) as file:
+        json.dump(inventory, file, indent=2)
+        file.write("\n")
+except FileExistsError:
+    raise SystemExit(
+        "[ERROR] Baseline already exists. "
+        "Review before using --replace."
+    )
 
 print("[PASS] Toolchain baseline generated.")

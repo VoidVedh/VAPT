@@ -8,15 +8,12 @@ import re
 import shutil
 
 from pathlib import Path
+from toolchain_profiles import select_profile
 
 ROOT = Path(__file__).resolve().parents[1]
 
-REQUIRED = {
-    "git", "python3", "jq", "noir", "opengrep",
-    "trivy", "gitleaks", "docker", "colima",
-    "node", "npm", "php", "composer",
-    "shellcheck", "shfmt"
-}
+PROFILE, TOOLS, DEFAULT_BASELINE = select_profile()
+REQUIRED = set(TOOLS)
 
 
 def checksum(path):
@@ -34,7 +31,7 @@ parser = argparse.ArgumentParser()
 parser.add_argument(
     "--baseline",
     type=Path,
-    default=ROOT / "05-config" / "toolchain-baseline.json"
+    default=DEFAULT_BASELINE
 )
 
 args = parser.parse_args()
@@ -52,6 +49,14 @@ try:
 
     if baseline.get("architecture") != platform.machine():
         raise ValueError("Architecture does not match baseline.")
+
+    legacy_macos = (
+        PROFILE == "macos-arm64"
+        and "profile" not in baseline
+    )
+
+    if baseline.get("profile") != PROFILE and not legacy_macos:
+        raise ValueError("Baseline profile mismatch.")
 
     tools = baseline["tools"]
 

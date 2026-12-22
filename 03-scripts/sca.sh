@@ -27,7 +27,16 @@ fi
 
 echo "[INFO] Starting Trivy dependency scan..."
 
-trivy fs \
+# Isolate public registry access from host Docker credentials.
+REGISTRY_CONFIG="$(mktemp -d "${TMPDIR:-/tmp}/vapt-trivy.XXXXXXXX")"
+
+trap 'rm -rf -- "$REGISTRY_CONFIG"' EXIT
+
+printf '{"auths":{}}\n' >"$REGISTRY_CONFIG/config.json"
+
+echo "[INFO] Using isolated registry configuration."
+
+DOCKER_CONFIG="$REGISTRY_CONFIG" trivy fs \
 	--scanners vuln \
 	--format json \
 	--output "$REPORT" \

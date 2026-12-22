@@ -7,6 +7,7 @@ import subprocess
 
 from datetime import datetime, timezone
 from pathlib import Path
+from toolchain_profiles import select_profile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -19,7 +20,20 @@ parser.add_argument(
     default="post-run"
 )
 
+parser.add_argument(
+    "--mode",
+    choices=["source", "baseline-dast"],
+    default="source",
+)
+
 args = parser.parse_args()
+
+profile, _, baseline_path = select_profile()
+
+if args.mode == "baseline-dast" and profile != "macos-arm64":
+    raise SystemExit(
+        "[ERROR] DAST is not supported by this profile."
+    )
 
 source = args.source.resolve()
 run_dir = args.run_dir.resolve()
@@ -69,6 +83,8 @@ def git_snapshot(directory):
 
 manifest = {
     "schema_version": 1,
+    "execution_profile": profile,
+    "assessment_mode": args.mode,
     "captured_utc": datetime.now(timezone.utc).isoformat(),
     "capture_stage": args.stage,
     "assessment": run_dir.name,
@@ -81,21 +97,49 @@ manifest = {
     "artifacts": []
 }
 
-for filename in [
-    "toolchain-baseline.json",
-    "container-images.json"
-]:
-    config = ROOT / "05-config" / filename
+configs = {
+    "toolchain-baseline.json": baseline_path,
+    "sast-ruleset.json": ROOT / "05-config" / "sast-ruleset.json",
+}
 
+if args.mode == "baseline-dast":
+    configs["container-images.json"] = (
+        ROOT / "05-config" / "container-images.json"
+    )
+
+for filename, config in configs.items():
     if not config.is_file():
-        raise SystemExit(f"[ERROR] Missing configuration: {filename}")
+        raise SystemExit(
+            f"[ERROR] Missing configuration: {config}"
+        )
+
+    content = config.read_bytes()
 
     manifest["configuration"][filename] = {
-        "sha256": checksum(config),
-        "recorded_values": json.loads(
-            config.read_text(encoding="utf-8")
-        )
+        "path": str(config.relative_to(ROOT)),
+        "sha256": hashlib.sha256(content).hexdigest(),
+        "recorded_values": json.loads(content),
     }
+
+# Reject configuration drift during an assessment.
+
+pre_path = run_dir / "assessment-manifest.pre.json"
+
+if args.stage == "post-run" and pre_path.is_file():
+    pre_manifest = json.loads(
+        pre_path.read_text(encoding="utf-8")
+    )
+
+    for field in (
+        "execution_profile",
+        "assessment_mode",
+        "configuration",
+    ):
+        if pre_manifest.get(field) != manifest.get(field):
+            raise SystemExit(
+                f"[ERROR] Assessment configuration changed: {field}"
+            )
+
 
 for path in sorted(run_dir.rglob("*")):
     if path.is_symlink() or not path.is_file():
