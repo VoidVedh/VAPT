@@ -1,0 +1,9 @@
+# Frontend build & dependency artifacts
+node_modules/
+dist/
+dist-ssr/
+*.local
+*.tsbuildinfo
+.eslintcache
+.vite/
+coverage/

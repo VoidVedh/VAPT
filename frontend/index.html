@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      (function () {
+        try {
+          var stored = localStorage.getItem('color-scheme');
+          var meta = document.querySelector('meta[name="color-scheme"]');
+          if (stored === 'dark' || stored === 'light') {
+            if (meta) meta.setAttribute('content', stored);
+            document.documentElement.dataset.theme = stored;
+            document.documentElement.classList.toggle('dark', stored === 'dark');
+          } else {
+            var prefersDark = window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches;
+            var resolved = prefersDark ? 'dark' : 'light';
+            if (meta) meta.setAttribute('content', 'light dark');
+            document.documentElement.dataset.theme = resolved;
+            document.documentElement.classList.toggle('dark', resolved === 'dark');
+          }
+        } catch (_) {
+          document.documentElement.dataset.theme = 'dark';
+          document.documentElement.classList.add('dark');
+        }
+      })();
+    </script>
+    <link rel="icon" type="image/png" href="/vapt-logo.png" />
+    <title>VAPT Platform | Unified Web &amp; Android Security Operations</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
