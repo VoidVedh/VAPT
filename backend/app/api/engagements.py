@@ -17,6 +17,10 @@ from app.api.auth import (
 from app.database.session import get_db
 from app.models.engagement import Engagement, ScopeApproval
 from app.models.user import User
+
+from app.services.job_invalidation import (
+    block_superseded_queued_jobs,
+)
 from app.models.source_snapshot import SourceSnapshot
 from app.services.snapshot_binding import (
     SnapshotBindingError,
@@ -758,6 +762,14 @@ def revise_scope(
         previous_scope_digest=old_digest,
         previous_approval_id=approval.id,
         previous_approval_status=previous_approval_status,
+    )
+
+    block_superseded_queued_jobs(
+        db,
+        engagement_id=eng.id,
+        new_scope_digest=new_digest,
+        actor=user,
+        now=int(time.time()),
     )
 
     db.commit()

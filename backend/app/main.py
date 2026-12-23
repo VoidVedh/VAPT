@@ -61,3 +61,8 @@ app.include_router(audit_router)
 from app.api.snapshots import router as snapshot_router
 
 app.include_router(snapshot_router)
+
+
+from app.api.assessments import router as assessment_router
+
+app.include_router(assessment_router)

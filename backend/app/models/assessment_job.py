@@ -1,5 +1,6 @@
 from uuid import uuid4
 
+from sqlalchemy import Index as SAIndex, text as sql_text
 from sqlalchemy import (
     BigInteger,
     String,
@@ -109,3 +110,36 @@ class AssessmentJob(Base):
             name="ck_job_status",
         ),
     )
+
+    worker_id: Mapped[str | None] = mapped_column(
+        String(36),
+        nullable=True,
+    )
+
+    claim_token_sha256: Mapped[str | None] = mapped_column(
+        String(64),
+        nullable=True,
+    )
+
+    heartbeat_at: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
+    )
+
+    lease_expires_at: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
+    )
+
+# Prevent multiple active jobs for a single engagement.
+SAIndex(
+    "uq_assessment_jobs_active_engagement",
+    AssessmentJob.__table__.c.engagement_id,
+    unique=True,
+    sqlite_where=sql_text(
+        "status IN ('queued', 'running')"
+    ),
+    postgresql_where=sql_text(
+        "status IN ('queued', 'running')"
+    ),
+)
