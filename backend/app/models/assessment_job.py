@@ -1,0 +1,111 @@
+from uuid import uuid4
+
+from sqlalchemy import (
+    BigInteger,
+    String,
+    ForeignKey,
+    ForeignKeyConstraint,
+    CheckConstraint,
+)
+
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.database.session import Base
+
+
+class AssessmentJob(Base):
+    __tablename__ = "assessment_jobs"
+
+    id: Mapped[str] = mapped_column(
+        String(36),
+        primary_key=True,
+        default=lambda: str(uuid4()),
+    )
+
+    engagement_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("engagements.id"),
+        nullable=False,
+        index=True,
+    )
+
+    snapshot_id: Mapped[str] = mapped_column(
+        String(36),
+        nullable=False,
+        index=True,
+    )
+
+    approval_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("scope_approvals.id"),
+        nullable=False,
+    )
+
+    requested_by_id: Mapped[str] = mapped_column(
+        String(36),
+        ForeignKey("users.id"),
+        nullable=False,
+    )
+
+    scope_digest: Mapped[str] = mapped_column(
+        String(64),
+        nullable=False,
+    )
+
+    mode: Mapped[str] = mapped_column(
+        String(32),
+        nullable=False,
+        default="web_source",
+    )
+
+    status: Mapped[str] = mapped_column(
+        String(24),
+        nullable=False,
+        default="queued",
+        index=True,
+    )
+
+    created_at: Mapped[int] = mapped_column(
+        BigInteger,
+        nullable=False,
+    )
+
+    started_at: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
+    )
+
+    finished_at: Mapped[int | None] = mapped_column(
+        BigInteger,
+        nullable=True,
+    )
+
+    failure_code: Mapped[str | None] = mapped_column(
+        String(80),
+        nullable=True,
+    )
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["snapshot_id", "engagement_id"],
+            ["source_snapshots.id",
+             "source_snapshots.engagement_id"],
+            name="fk_job_snapshot_engagement",
+        ),
+
+        CheckConstraint(
+            "length(scope_digest) = 64",
+            name="ck_job_scope_digest",
+        ),
+
+        CheckConstraint(
+            "mode = 'web_source'",
+            name="ck_job_supported_mode",
+        ),
+
+        CheckConstraint(
+            "status IN ('queued', 'running', 'completed', "
+            "'failed', 'cancelled', 'blocked')",
+            name="ck_job_status",
+        ),
+    )
