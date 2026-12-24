@@ -158,6 +158,11 @@ def test_terminal_jobs_are_preserved(
         )
 
         job.status = status
+        # Synthetic terminal-state fixture only.
+        if job.status == "completed":
+            job.evidence_manifest_sha256 = "a" * 64
+            job.evidence_artifact_count = 17
+            job.coverage_status = "review_required"
         job.finished_at = int(time.time())
 
         if status in ("completed", "failed"):

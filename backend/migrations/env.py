@@ -12,6 +12,11 @@ import app.models.source_snapshot
 
 import app.models.assessment_job
 
+from app.models import finding_candidate
+from app.models import finding_review
+from app.models import finding_remediation
+from app.models import finding_retest
+
 target_metadata = Base.metadata
 
 

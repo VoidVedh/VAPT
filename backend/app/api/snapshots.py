@@ -27,7 +27,10 @@ from app.models.source_snapshot import SourceSnapshot
 from app.models.audit_event import AuditEvent
 
 from app.services.source_snapshot import SnapshotError
-from app.services.snapshot_storage import verify_staged_snapshot
+from app.services.snapshot_storage import (
+    verify_staged_snapshot,
+    stage_snapshot,
+)
 
 
 router = APIRouter(
@@ -58,15 +61,8 @@ def serialize_snapshot(snapshot):
     }
 
 
-@router.post(
-    "/engagements/{engagement_id}/source-snapshots",
-    status_code=201,
-)
-def register_snapshot(
-    engagement_id: UUID,
-    payload: RegisterSnapshotRequest,
-    db: Session = Depends(get_db),
-    user=Depends(require_roles("pentester")),
+def require_snapshot_registration_scope(
+    db, engagement_id, expected_scope_digest, user,
 ):
     eng = db.get(Engagement, str(engagement_id))
 
@@ -83,10 +79,30 @@ def register_snapshot(
         raise HTTPException(409, "Engagement is unavailable.")
 
     if (
-        payload.expectedScopeDigest != eng.scope_digest
+        expected_scope_digest != eng.scope_digest
         or digest_scope(eng.scope_policy) != eng.scope_digest
     ):
         raise HTTPException(409, "Scope has changed.")
+
+    return eng
+
+
+@router.post(
+    "/engagements/{engagement_id}/source-snapshots",
+    status_code=201,
+)
+def register_snapshot(
+    engagement_id: UUID,
+    payload: RegisterSnapshotRequest,
+    db: Session = Depends(get_db),
+    user=Depends(require_roles("pentester")),
+):
+    eng = require_snapshot_registration_scope(
+        db,
+        engagement_id,
+        payload.expectedScopeDigest,
+        user,
+    )
 
     snapshot_id = str(payload.snapshotId)
 
@@ -206,3 +222,62 @@ def list_snapshots(
         serialize_snapshot(snapshot)
         for snapshot in snapshots
     ])
+
+
+class StageSnapshotRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expectedScopeDigest: str = Field(
+        pattern=r"^[a-f0-9]{64}$"
+    )
+
+
+@router.post(
+    "/engagements/{engagement_id}/source-snapshots/stage",
+    status_code=201,
+)
+def stage_and_register_snapshot(
+    engagement_id: UUID,
+    payload: StageSnapshotRequest,
+    db: Session = Depends(get_db),
+    user=Depends(require_roles("pentester")),
+):
+    require_snapshot_registration_scope(
+        db,
+        engagement_id,
+        payload.expectedScopeDigest,
+        user,
+    )
+
+    # Release the initial read transaction before
+    # performing filesystem operations.
+    db.rollback()
+
+    try:
+        metadata = stage_snapshot(str(engagement_id))
+
+        snapshot_id = UUID(metadata["snapshot_id"])
+
+    except (
+        SnapshotError,
+        OSError,
+        ValueError,
+        TypeError,
+        KeyError,
+    ):
+        raise HTTPException(
+            409,
+            "Unable to stage the authorized local source repository.",
+        ) from None
+
+    # Reuse registration, integrity verification, scope
+    # revalidation, and the existing transaction/audit logic.
+    return register_snapshot(
+        engagement_id=engagement_id,
+        payload=RegisterSnapshotRequest(
+            snapshotId=snapshot_id,
+            expectedScopeDigest=payload.expectedScopeDigest,
+        ),
+        db=db,
+        user=user,
+    )

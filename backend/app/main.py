@@ -66,3 +66,15 @@ app.include_router(snapshot_router)
 from app.api.assessments import router as assessment_router
 
 app.include_router(assessment_router)
+
+from app.api.findings import router as finding_router
+
+app.include_router(finding_router)
+
+from app.api.endpoints import router as endpoint_router
+
+app.include_router(endpoint_router)
+
+from app.api.reports import router as report_router
+
+app.include_router(report_router)

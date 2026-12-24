@@ -309,6 +309,11 @@ def test_terminal_job_cannot_renew(claimed_job):
         )
 
         job.status = "completed"
+        # Synthetic terminal-state fixture only.
+        if job.status == "completed":
+            job.evidence_manifest_sha256 = "a" * 64
+            job.evidence_artifact_count = 17
+            job.coverage_status = "review_required"
         job.finished_at = int(time.time())
 
         db.commit()

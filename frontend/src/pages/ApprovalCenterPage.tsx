@@ -1,236 +1,413 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, Clock, ShieldAlert, XCircle } from 'lucide-react';
+
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
+
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+
 import { Button } from '@/components/ui/button';
-import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Label, Textarea } from '@/components/ui/input';
-import { ModalDialog } from '@/components/ui/modal-dialog';
 import { PageHeader } from '@/components/shared/PageHeader';
-import { EmptyState, ErrorState, GuidanceCallout, LoadingState } from '@/components/shared/StatePanels';
-import { vaptApi } from '@/services/api-client';
+
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from '@/components/shared/StatePanels';
+
+import {
+  approvalApi,
+} from '@/services/approval-api';
+
+import type {
+  ScopeDecision,
+} from '@/services/approval-api';
+
+import { BackendApiError } from '@/services/backend-api';
 import { useAppStore } from '@/state/app-store';
-import type { ApprovalRequest } from '@/types/domain';
-import { formatDateTime } from '@/utils/helpers';
 
 export function ApprovalCenterPage() {
+  const { authenticatedUser } = useAppStore();
   const queryClient = useQueryClient();
-  const { currentUser } = useAppStore();
-  const [statusFilter, setStatusFilter] = useState<'all' | ApprovalRequest['status']>('all');
-  const [activeApproval, setActiveApproval] = useState<ApprovalRequest | null>(null);
-  const [decisionNote, setDecisionNote] = useState('');
 
-  const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['approvals'],
-    queryFn: () => vaptApi.listApprovals(),
+  const [selectedId, setSelectedId] =
+    useState<string | null>(null);
+
+  const [note, setNote] = useState('');
+
+  const inventory = useQuery({
+    queryKey: [
+      'live-approvals',
+      authenticatedUser?.id,
+    ],
+    queryFn: approvalApi.list,
+    retry: false,
+    staleTime: 0,
   });
 
-  const decideMutation = useMutation({
-    mutationFn: (params: {
-      id: string;
-      decision: 'approved' | 'rejected' | 'changes_requested';
-      note: string;
-    }) => vaptApi.decideApproval(params.id, params.decision, params.note, currentUser.name, currentUser.role),
-    onSuccess: () => {
-      setActiveApproval(null);
-      setDecisionNote('');
-      queryClient.invalidateQueries({ queryKey: ['approvals'] });
-      queryClient.invalidateQueries({ queryKey: ['engagements'] });
-      queryClient.invalidateQueries({ queryKey: ['auditLogs'] });
+  const selected = inventory.data?.find(
+    (item) => item.id === selectedId,
+  );
+
+  const scope = useQuery({
+    queryKey: [
+      'live-approval-scope',
+      authenticatedUser?.id,
+      selected?.engagementId,
+      selected?.scopeDigest,
+    ],
+    queryFn: () => {
+      if (!selected) {
+        throw new BackendApiError(
+          'Select an approval request.',
+          400,
+        );
+      }
+
+      return approvalApi.scope(selected.engagementId);
+    },
+    enabled: Boolean(selected),
+    retry: false,
+    staleTime: 0,
+  });
+
+  const refresh = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: ['live-approvals'],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ['live-engagements'],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ['live-approval-scope'],
+      }),
+    ]);
+  };
+
+  const mutation = useMutation({
+    mutationFn: (input: {
+      approvalId: string;
+      payload: ScopeDecision;
+    }) => approvalApi.decide(
+      input.approvalId,
+      input.payload,
+    ),
+    retry: false,
+    onSuccess: async () => {
+      setNote('');
+      await refresh();
+    },
+    onError: async () => {
+      await refresh();
     },
   });
 
-  const approvals = (data?.data ?? []).filter(
-    (a) => statusFilter === 'all' || a.status === statusFilter,
-  );
+  const currentScope =
+    Boolean(selected) &&
+    Boolean(scope.data) &&
+    selected?.scopeDigest === scope.data?.scopeDigest;
+
+  const snapshotBound =
+    scope.data?.scopePolicy.sourceSnapshotStatus ===
+      'verified_available' &&
+    Boolean(scope.data?.scopePolicy.sourceSnapshot);
+
+  const canDecide =
+    authenticatedUser?.role === 'approver' &&
+    selected?.status === 'pending' &&
+    scope.data?.authorizationStatus === 'pending_approval' &&
+    currentScope &&
+    !scope.isFetching &&
+    !scope.error &&
+    !inventory.isFetching &&
+    !inventory.error &&
+    Date.parse(selected?.expiresAt ?? '') > Date.now() &&
+    note.trim().length >= 10 &&
+    note.trim().length <= 1000 &&
+    !mutation.isPending;
+
+  const decide = (
+    decision: 'approved' | 'rejected',
+  ) => {
+    if (!selected || !canDecide) return;
+
+    if (decision === 'approved' && !snapshotBound) {
+      return;
+    }
+
+    mutation.mutate({
+      approvalId: selected.id,
+      payload: {
+        decision,
+        expectedScopeDigest: selected.scopeDigest,
+        decisionNote: note.trim(),
+      },
+    });
+  };
 
   return (
     <div className="space-y-6">
+
       <PageHeader
         title="Approval Center"
-        description="Written scope sign-offs, active DAST windows, dynamic Android emulator authorizations, and formal risk-acceptance workflows."
+        description="Independent review of current authorized scope requests."
         actions={
-          <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter approvals by status">
-            {(['all', 'pending', 'approved', 'changes_requested', 'rejected'] as const).map((st) => (
-              <Button
-                key={st}
-                size="sm"
-                variant={statusFilter === st ? 'default' : 'outline'}
-                onClick={() => setStatusFilter(st)}
-              >
-                {st.replace('_', ' ')}
-              </Button>
-            ))}
-          </div>
+          <Button
+            variant="outline"
+            disabled={inventory.isFetching || mutation.isPending}
+            onClick={() => void refresh()}
+          >
+            Refresh
+          </Button>
         }
       />
 
-      <GuidanceCallout title="Separation of duties">
-        In production FastAPI deployments, only users with the server-verified <strong>Approver</strong> role can sign scope approvals. Approving a scope request immediately unlocks Web or Android assessment runs for that engagement.
-      </GuidanceCallout>
+      {inventory.isLoading && (
+        <LoadingState label="Loading approval requests..." />
+      )}
 
-      {isLoading && <LoadingState label="Loading approval queue..." />}
-      {error && (
+      {inventory.error && (
         <ErrorState
-          message={error instanceof Error ? error.message : 'Unable to fetch approval requests.'}
-          onRetry={() => refetch()}
+          message={inventory.error.message}
+          onRetry={() => inventory.refetch()}
         />
       )}
 
-      {!isLoading && !error && approvals.length === 0 && (
+      {inventory.data?.length === 0 && (
         <EmptyState
-          title="No approval requests in this queue"
-          description="Change the filter above or create a new engagement to queue a written scope authorization."
+          title="No accessible approval requests"
+          description="Only approval requests permitted by the backend are displayed."
         />
       )}
 
-      {!isLoading && !error && approvals.length > 0 && (
+      <div className="grid gap-6 xl:grid-cols-2">
+
         <div className="space-y-3">
-          {approvals.map((req) => (
-            <Card key={req.id}>
-              <CardContent className="p-5 flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
-                <div className="space-y-2 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="font-mono text-xs font-semibold text-cyber">{req.id}</span>
-                    <Badge className="border-border-strong bg-inset text-[11px] uppercase text-ink-secondary">
-                      {req.type.replaceAll('_', ' ')}
-                    </Badge>
-                    <Badge
-                      className={
-                        req.status === 'approved'
-                          ? 'border-emerald-500/45 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300'
-                          : req.status === 'pending'
-                            ? 'border-amber-500/45 bg-amber-500/12 text-amber-800 dark:text-amber-300'
-                            : 'border-rose-500/45 bg-rose-500/12 text-rose-700 dark:text-rose-300'
-                      }
-                    >
-                      {req.status === 'approved' && <CheckCircle2 className="h-3 w-3" aria-hidden="true" />}
-                      {req.status === 'pending' && <Clock className="h-3 w-3" aria-hidden="true" />}
-                      {req.status === 'rejected' && <XCircle className="h-3 w-3" aria-hidden="true" />}
-                      {req.status === 'changes_requested' && <ShieldAlert className="h-3 w-3" aria-hidden="true" />}
-                      {req.status.replace('_', ' ')}
-                    </Badge>
-                    <Badge
-                      className={
-                        req.riskLevel === 'high'
-                          ? 'border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300'
-                          : req.riskLevel === 'medium'
-                            ? 'border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300'
-                            : 'border-sky-500/40 bg-sky-500/10 text-sky-700 dark:text-sky-300'
-                      }
-                    >
-                      Risk: {req.riskLevel}
-                    </Badge>
-                  </div>
-                  <h2 className="text-sm font-semibold text-ink-primary">{req.engagementName}</h2>
-                  <p className="text-xs leading-relaxed text-ink-secondary">{req.summary}</p>
-                  <div className="flex flex-wrap gap-x-4 gap-y-1 font-mono text-[11px] text-ink-muted">
-                    <span>Digest: {req.scopeDigest}</span>
-                    <span>Requested by {req.requestedBy} ({formatDateTime(req.requestedAt)})</span>
-                    <span>Expires {formatDateTime(req.expiresAt)}</span>
-                  </div>
-                  {req.decisionNote && (
-                    <p className="rounded-lg border border-border-subtle bg-elevated px-3 py-2 text-xs text-ink-secondary">
-                      <strong>Decision Rationale:</strong> {req.decisionNote}
-                    </p>
-                  )}
+          {inventory.data?.map((item) => (
+            <Card key={item.id}>
+              <CardContent className="space-y-3 p-4">
+
+                <div className="flex justify-between gap-3">
+                  <p className="font-semibold">
+                    {item.engagementName}
+                  </p>
+                  <Badge>{item.status}</Badge>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  <Link to={`/scope?engagement=${req.engagementId}`}>
-                    <Button variant="outline" size="sm">Inspect Scope</Button>
-                  </Link>
-                  <Button
-                    size="sm"
-                    variant={req.status === 'pending' ? 'default' : 'secondary'}
-                    onClick={() => {
-                      setActiveApproval(req);
-                      setDecisionNote(req.decisionNote || '');
-                    }}
-                  >
-                    {req.status === 'pending' ? 'Review & Decide' : 'Update Decision'}
-                  </Button>
-                </div>
+                <p className="text-sm text-ink-secondary">
+                  Requested by: {item.requestedBy}
+                </p>
+
+                <p className="text-sm text-ink-secondary">
+                  Approver: {item.approverName}
+                </p>
+
+                <p className="text-xs break-all font-mono">
+                  {item.scopeDigest}
+                </p>
+
+                <Button
+                  variant="outline"
+                  disabled={mutation.isPending}
+                  onClick={() => {
+                    mutation.reset();
+                    setSelectedId(item.id);
+                    setNote('');
+                  }}
+                >
+                  Review scope
+                </Button>
               </CardContent>
             </Card>
           ))}
         </div>
-      )}
 
-      <ModalDialog
-        open={Boolean(activeApproval)}
-        onClose={() => setActiveApproval(null)}
-        title={`Authorization Decision — ${activeApproval?.id ?? ''}`}
-        description={activeApproval?.engagementName}
-        footer={
-          <>
-            <Button variant="ghost" onClick={() => setActiveApproval(null)}>
-              Cancel
-            </Button>
-            <Button
-              variant="outline"
-              disabled={decideMutation.isPending}
-              onClick={() =>
-                activeApproval &&
-                decideMutation.mutate({
-                  id: activeApproval.id,
-                  decision: 'changes_requested',
-                  note: decisionNote || 'Additional scope safeguards required before approval.',
-                })
-              }
-            >
-              Request Changes
-            </Button>
-            <Button
-              variant="destructive"
-              disabled={decideMutation.isPending}
-              onClick={() =>
-                activeApproval &&
-                decideMutation.mutate({
-                  id: activeApproval.id,
-                  decision: 'rejected',
-                  note: decisionNote || 'Rejected due to policy boundary mismatch.',
-                })
-              }
-            >
-              Reject
-            </Button>
-            <Button
-              disabled={decideMutation.isPending}
-              onClick={() =>
-                activeApproval &&
-                decideMutation.mutate({
-                  id: activeApproval.id,
-                  decision: 'approved',
-                  note: decisionNote || `Approved by ${currentUser.name} within declared scope policy.`,
-                })
-              }
-            >
-              Approve Scope
-            </Button>
-          </>
-        }
-      >
-        {activeApproval && (
-          <div className="space-y-4 text-xs">
-            <div className="rounded-lg border border-border-subtle bg-elevated p-3 space-y-1">
-              <p className="font-semibold text-ink-primary">{activeApproval.summary}</p>
-              <p className="font-mono text-[11px] text-ink-muted">{activeApproval.scopeDigest}</p>
-            </div>
-            <div className="space-y-1.5">
-              <Label htmlFor="approval-decision-note">Audit Rationale / Conditions</Label>
-              <Textarea
-                id="approval-decision-note"
-                value={decisionNote}
-                onChange={(e) => setDecisionNote(e.target.value)}
-                placeholder="Record testing window constraints, excluded paths, or compensating controls..."
-                autoFocus
-              />
-            </div>
-          </div>
+        {selected && (
+          <Card>
+            <CardHeader>
+              <CardTitle>Scope review</CardTitle>
+            </CardHeader>
+
+            <CardContent className="space-y-4 text-sm">
+
+              {scope.isLoading && (
+                <LoadingState label="Verifying current scope..." />
+              )}
+
+              {scope.error && (
+                <ErrorState
+                  message={scope.error.message}
+                  onRetry={() => scope.refetch()}
+                />
+              )}
+
+              {scope.data && (
+                <>
+                  <p className="font-semibold">
+                    {scope.data.name}
+                  </p>
+
+                  <p>Environment: {scope.data.environment}</p>
+
+                  <p>
+                    Reference: {
+                      scope.data.scopePolicy.authorization
+                        .approvalReference
+                    }
+                  </p>
+
+                  <p>
+                    Expiry: {
+                      scope.data.scopePolicy.authorization.expiresAt
+                    }
+                  </p>
+
+                  <p>Developer: {scope.data.ownerDeveloper}</p>
+
+                  <div>
+                    <p className="font-semibold">Allowed origins</p>
+                    {scope.data.scopePolicy.allowedOrigins.map(
+                      (origin) => (
+                        <p key={origin} className="break-all">
+                          {origin}
+                        </p>
+                      ),
+                    )}
+                  </div>
+
+                  <div>
+                    <p className="font-semibold">
+                      Authorized assessment modes
+                    </p>
+                    {scope.data.scopePolicy.allowedAssessmentModes.map(
+                      (mode) => <p key={mode}>{mode}</p>,
+                    )}
+                  </div>
+
+                  <div>
+                    <p className="font-semibold">Excluded paths</p>
+
+                    {scope.data.scopePolicy.excludedPaths.length === 0
+                      ? <p>None specified</p>
+                      : scope.data.scopePolicy.excludedPaths.map(
+                          (path) => <p key={path}>{path}</p>,
+                        )}
+                  </div>
+
+                  <p>
+                    Cross-origin redirects:{' '}
+                    {scope.data.scopePolicy.allowCrossOriginRedirects
+                      ? 'Allowed'
+                      : 'Disabled'}
+                  </p>
+
+                  <div>
+                    <p className="font-semibold">Current scope digest</p>
+                    <p className="font-mono text-xs break-all">
+                      {scope.data.scopeDigest}
+                    </p>
+                  </div>
+
+                  {scope.data.scopePolicy.sourceSnapshot && (
+                    <div>
+                      <p className="font-semibold">
+                        Bound source identity
+                      </p>
+                      <pre className="whitespace-pre-wrap break-all bg-inset rounded-lg p-3 text-xs">
+                        {JSON.stringify(
+                          scope.data.scopePolicy.sourceSnapshot,
+                          null,
+                          2,
+                        )}
+                      </pre>
+                    </div>
+                  )}
+
+                  {!currentScope && (
+                    <p role="alert" className="text-rose-500">
+                      Scope has changed. Refresh before deciding.
+                    </p>
+                  )}
+
+                  {!snapshotBound &&
+                    selected.status === 'pending' && (
+                      <p className="rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
+                        Approval is disabled until the pentester binds
+                        a registered source snapshot.
+                      </p>
+                    )}
+
+                  {selected.decisionNote && (
+                    <p>
+                      Decision note: {selected.decisionNote}
+                    </p>
+                  )}
+
+                  {authenticatedUser?.role === 'approver' &&
+                    selected.status === 'pending' && (
+                      <>
+                        <Label htmlFor="decision-note">
+                          Written decision note
+                        </Label>
+
+                        <Textarea
+                          id="decision-note"
+                          minLength={10}
+                          maxLength={1000}
+                          value={note}
+                          disabled={mutation.isPending}
+                          onChange={(event) =>
+                            setNote(event.target.value)
+                          }
+                        />
+
+                        <div className="flex gap-3">
+                          <Button
+                            disabled={!canDecide || !snapshotBound}
+                            onClick={() => decide('approved')}
+                          >
+                            Approve scope
+                          </Button>
+
+                          <Button
+                            variant="outline"
+                            disabled={!canDecide}
+                            onClick={() => decide('rejected')}
+                          >
+                            Reject scope
+                          </Button>
+                        </div>
+                      </>
+                    )}
+                </>
+              )}
+
+              {mutation.error && (
+                <p role="alert" className="text-rose-500">
+                  {mutation.error.message}
+                </p>
+              )}
+
+              {mutation.isSuccess && (
+                <p role="status" className="text-emerald-500">
+                  Decision recorded by the backend.
+                </p>
+              )}
+
+            </CardContent>
+          </Card>
         )}
-      </ModalDialog>
+      </div>
     </div>
   );
 }

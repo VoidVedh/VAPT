@@ -105,24 +105,15 @@ const store: MockStore = {
   },
 };
 
-async function withMockTransport<T>(producer: () => T): Promise<ApiEnvelope<T>> {
-  const delay = store.simulation.simulateNetworkLatencyMs;
-  if (delay > 0) {
-    await new Promise((resolve) => setTimeout(resolve, delay));
-  }
-  if (store.simulation.simulateBackendUnavailable) {
-    throw new PlatformApiError(
-      'Simulated FastAPI backend unreachable (HTTP 503). Disable "Simulate Backend Error" in the Demo Controls bar to resume synthetic data.',
-      503,
-      'SIMULATED_FASTAPI_OFFLINE',
-      true,
-    );
-  }
-  return {
-    data: deepClone(producer()),
-    provenance: 'synthetic_demo',
-    fetchedAt: new Date().toISOString(),
-  };
+async function withMockTransport<T>(
+  _producer: () => T,
+): Promise<ApiEnvelope<T>> {
+  throw new PlatformApiError(
+    'This operation has not been connected to the live backend.',
+    503,
+    'LIVE_API_NOT_CONNECTED',
+    false,
+  );
 }
 
 function appendAudit(entry: Omit<AuditLogEntry, 'id' | 'timestamp' | 'sourceIp'>) {

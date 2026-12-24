@@ -214,6 +214,11 @@ def test_nonqueued_job_cannot_be_cancelled(
         )
 
         job.status = status
+        # Synthetic terminal-state fixture only.
+        if job.status == "completed":
+            job.evidence_manifest_sha256 = "a" * 64
+            job.evidence_artifact_count = 17
+            job.coverage_status = "review_required"
 
         if status == "running":
             job.started_at = int(time.time())

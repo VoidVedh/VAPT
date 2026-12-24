@@ -1,0 +1,219 @@
+#vapt-print-root {
+  display: none;
+}
+
+.vapt-report-document {
+  max-width: 1000px;
+  margin: 0 auto;
+  padding: 36px;
+  background: #ffffff;
+  color: #182536;
+  font-family: Arial, sans-serif;
+  line-height: 1.55;
+  font-size: 14px;
+  border-radius: 8px;
+}
+
+.vapt-report-header {
+  border-bottom: 3px solid #284b63;
+  padding-bottom: 24px;
+}
+
+.vapt-report-document h1 {
+  font-size: 29px;
+  font-weight: 700;
+  line-height: 1.2;
+  margin: 12px 0;
+}
+
+.vapt-report-document h2 {
+  font-size: 19px;
+  font-weight: 700;
+  color: #284b63;
+  margin: 12px 0;
+}
+
+.vapt-report-document h3 {
+  font-size: 16px;
+  font-weight: 700;
+  margin: 12px 0;
+}
+
+.vapt-report-document h4 {
+  font-size: 14px;
+  font-weight: 700;
+  margin-top: 12px;
+}
+
+.vapt-report-document section {
+  margin-top: 25px;
+}
+
+.vapt-report-classification,
+.vapt-report-footer {
+  color: #506176;
+  font-size: 11px;
+}
+
+.vapt-report-metrics {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.vapt-report-metrics > div {
+  padding: 12px;
+  border: 1px solid #d7e0e7;
+  background: #f4f7fa;
+}
+
+.vapt-report-metrics span {
+  display: block;
+  font-size: 11px;
+}
+
+.vapt-report-metrics strong {
+  display: block;
+  font-size: 25px;
+}
+
+.vapt-report-coverage {
+  padding: 12px;
+  margin: 10px 0;
+  background: #faf3de;
+  border-left: 3px solid #a97820;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.vapt-report-document table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 12px 0;
+  font-size: 12px;
+  table-layout: fixed;
+}
+
+.vapt-report-document th,
+.vapt-report-document td {
+  padding: 9px;
+  border: 1px solid #cbd5df;
+  text-align: left;
+  vertical-align: top;
+  overflow-wrap: anywhere;
+}
+
+.vapt-report-document th {
+  background: #e8eef3;
+  font-weight: 700;
+}
+
+.vapt-report-evidence {
+  display: grid;
+  grid-template-columns: 34% 66%;
+  gap: 5px 0;
+  font-size: 12px;
+}
+
+.vapt-report-evidence dt {
+  font-weight: 700;
+  padding-right: 12px;
+}
+
+.vapt-report-evidence dd,
+.vapt-report-break {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.vapt-report-pair {
+  display: contents;
+}
+
+.vapt-report-technical,
+.vapt-report-finding {
+  border: 1px solid #d7e0e7;
+  padding: 14px;
+  margin: 12px 0;
+  overflow-wrap: anywhere;
+}
+
+.vapt-report-retest {
+  background: #edf7ee;
+  border-left: 3px solid #3e8051;
+  padding: 12px;
+  margin-top: 12px;
+}
+
+.vapt-report-document ul {
+  padding-left: 20px;
+  list-style: disc;
+}
+
+.vapt-report-footer {
+  border-top: 1px solid #cbd5df;
+  padding-top: 12px;
+  margin-top: 24px;
+}
+
+@media (max-width: 700px) {
+  .vapt-report-document {
+    padding: 18px;
+  }
+
+  .vapt-report-metrics {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@page {
+  size: A4;
+  margin: 14mm;
+}
+
+@media print {
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: white !important;
+  }
+
+  body:has(#vapt-print-root) > :not(#vapt-print-root) {
+    display: none !important;
+  }
+
+  #vapt-print-root {
+    display: block !important;
+    position: static !important;
+  }
+
+  .vapt-report-document {
+    width: 100%;
+    max-width: none;
+    padding: 0;
+    margin: 0;
+    border-radius: 0;
+    font-size: 10pt;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  .vapt-report-document h1,
+  .vapt-report-document h2,
+  .vapt-report-document h3,
+  .vapt-report-document h4 {
+    break-after: avoid;
+  }
+
+  .vapt-report-document tr,
+  .vapt-report-evidence,
+  .vapt-report-metrics {
+    break-inside: avoid;
+  }
+
+  .vapt-report-document thead {
+    display: table-header-group;
+  }
+}

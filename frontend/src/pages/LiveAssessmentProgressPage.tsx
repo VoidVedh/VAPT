@@ -1,303 +1,343 @@
-import { useState } from 'react';
-import { Link, useParams } from 'react-router-dom';
-import { useQuery } from '@tanstack/react-query';
-import {
-  Activity,
-  AlertTriangle,
-  CheckCircle2,
-  Clock,
-  FlaskConical,
-  Slash,
-  XCircle,
-} from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge, ModuleBadge } from '@/components/ui/badge';
-import { PageHeader } from '@/components/shared/PageHeader';
-import {
-  EmptyState,
-  ErrorState,
-  GuidanceCallout,
-  LoadingState,
-  PartialCoverageBanner,
-} from '@/components/shared/StatePanels';
-import { vaptApi } from '@/services/api-client';
-import type { AssessmentRun, RunStageStatus } from '@/types/domain';
-import { cn, formatDateTime } from '@/utils/helpers';
+import { AssessmentReportViewer } from '@/components/AssessmentReportViewer';
+import { LiveFindingsPanel } from '@/components/LiveFindingsPanel';
+import { Link, useSearchParams } from 'react-router-dom';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { z } from 'zod';
+import { useAppStore } from '@/state/app-store';
+import { backendRequest } from '@/services/backend-api';
+import { engagementSchema } from '@/services/engagement-api';
+import { assessmentApi } from '@/services/assessment-api';
 
-const STAGE_STYLE: Record<RunStageStatus, { badge: string; label: string }> = {
-  completed: {
-    badge: 'border-emerald-500/45 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300',
-    label: 'Completed',
-  },
-  completed_with_warnings: {
-    badge: 'border-amber-500/45 bg-amber-500/12 text-amber-800 dark:text-amber-300',
-    label: 'Partial / Warnings',
-  },
-  running: {
-    badge: 'border-cyan-500/45 bg-cyan-500/12 text-cyan-800 dark:text-cyan-300',
-    label: 'Running (Demo)',
-  },
-  queued: {
-    badge: 'border-border-strong bg-elevated text-ink-secondary',
-    label: 'Queued',
-  },
-  failed: {
-    badge: 'border-rose-500/45 bg-rose-500/12 text-rose-700 dark:text-rose-300',
-    label: 'Failed / Aborted',
-  },
-  skipped: {
-    badge: 'border-dashed border-border-strong bg-inset text-ink-muted',
-    label: 'Skipped',
-  },
-  unavailable: {
-    badge: 'border-dashed border-amber-500/45 bg-amber-500/10 text-amber-800 dark:text-amber-300',
-    label: 'Unavailable',
-  },
-};
+const scanners = [
+  ['Noir', 'Source endpoint discovery'],
+  ['Opengrep', 'Static application security testing'],
+  ['Trivy', 'Dependency vulnerability analysis'],
+  ['Gitleaks', 'Secret detection'],
+];
+
+function formatDate(value: string | null) {
+  return value ? new Date(value).toLocaleString() : 'Not recorded';
+}
+
+function errorMessage(error: unknown) {
+  return error instanceof Error ? error.message : 'Request failed.';
+}
 
 export function LiveAssessmentProgressPage() {
-  const { runId } = useParams<{ runId?: string }>();
-  const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['runs'],
-    queryFn: () => vaptApi.listRuns(),
+  const [params] = useSearchParams();
+  const { authenticatedUser } = useAppStore();
+  const client = useQueryClient();
+
+  const parsedId = z.string().uuid().safeParse(
+    params.get('engagement'),
+  );
+
+  const engagementId = parsedId.success ? parsedId.data : '';
+  const enabled = Boolean(authenticatedUser && engagementId);
+
+  const scopeKey = [
+    'assessment-scope', authenticatedUser?.id, engagementId,
+  ];
+
+  const jobsKey = [
+    'assessment-jobs', authenticatedUser?.id, engagementId,
+  ];
+
+  const scope = useQuery({
+    queryKey: scopeKey,
+    enabled,
+    retry: false,
+    queryFn: async () => {
+      const response = await backendRequest<unknown>(
+        `/engagements/${engagementId}`,
+      );
+
+      const entry = engagementSchema.parse(response.data);
+
+      if (entry.id !== engagementId) {
+        throw new Error('Unexpected engagement response.');
+      }
+
+      return entry;
+    },
   });
 
-  const runs = data?.data ?? [];
-  const [selectedId, setSelectedId] = useState<string | null>(runId ?? null);
-  const activeRun: AssessmentRun | null =
-    runs.find((r) => r.id === (runId ?? selectedId)) ?? runs[0] ?? null;
+  const jobs = useQuery({
+    queryKey: jobsKey,
+    enabled,
+    retry: false,
+    queryFn: () => assessmentApi.list(engagementId),
+    refetchInterval: query =>
+      query.state.data?.some(
+        job => job.status === 'queued' || job.status === 'running',
+      ) ? 2000 : false,
+  });
+
+  const engagement = scope.data;
+  const snapshotId = engagement?.scopePolicy.sourceSnapshot?.id;
+
+  const isLead = Boolean(
+    authenticatedUser?.role === 'pentester' &&
+    engagement?.leadPentesterId === authenticatedUser.id,
+  );
+
+  const activeJob = jobs.data?.some(
+    job => job.status === 'queued' || job.status === 'running',
+  );
+
+  const canQueue = Boolean(
+    isLead &&
+    engagement &&
+    engagement.status === 'active' &&
+    engagement.environment === 'lab' &&
+    engagement.modules.includes('web') &&
+    engagement.authorizationStatus === 'approved' &&
+    snapshotId &&
+    Date.parse(engagement.scopePolicy.authorization.expiresAt) > Date.now() &&
+    jobs.isSuccess &&
+    !jobs.isError &&
+    !scope.isError &&
+    !activeJob,
+  );
+
+  const refresh = () => {
+    void client.invalidateQueries({ queryKey: scopeKey });
+    void client.invalidateQueries({ queryKey: jobsKey });
+  };
+
+  const submission = useMutation({
+    mutationFn: async () => {
+      if (!canQueue || !engagement || !snapshotId) {
+        throw new Error('Assessment authorization unavailable.');
+      }
+
+      return assessmentApi.create(engagementId, {
+        snapshotId,
+        expectedScopeDigest: engagement.scopeDigest,
+        mode: 'web_source',
+      });
+    },
+    onSettled: refresh,
+  });
+
+  const cancellation = useMutation({
+    mutationFn: (jobId: string) =>
+      assessmentApi.cancel(engagementId, jobId),
+    onSettled: refresh,
+  });
+
+  const reportId = z.string().uuid().safeParse(
+    params.get('report'),
+  );
+
+  const canReport = Boolean(
+    authenticatedUser &&
+    ['administrator', 'pentester', 'approver'].includes(
+      authenticatedUser.role,
+    ),
+  );
+
+  if (
+    enabled &&
+    canReport &&
+    authenticatedUser &&
+    reportId.success
+  ) {
+    return (
+      <AssessmentReportViewer
+        engagementId={engagementId}
+        jobId={reportId.data}
+        userId={authenticatedUser.id}
+      />
+    );
+  }
+
+  if (!enabled) {
+    return (
+      <section className="space-y-4 p-6">
+        <h1 className="text-2xl font-bold">Assessment jobs</h1>
+        <p>Select an engagement first.</p>
+        <Link to="/engagements" className="text-cyber">
+          Back to engagements
+        </Link>
+      </section>
+    );
+  }
 
   return (
-    <div className="space-y-6">
-      <PageHeader
-        title="Live Assessment Progress"
-        description="Inspect stage-by-stage execution telemetry, parser analysis errors, partial-coverage advisories, and failed safety guardrails."
-        actions={
-          <Link to="/assessments/new">
-            <Button size="sm">New Assessment Run</Button>
-          </Link>
-        }
-      />
+    <section className="space-y-6 p-6">
+      <Link to="/engagements" className="text-cyber text-sm">
+        Back to engagements
+      </Link>
 
-      <GuidanceCallout title="Reading run outcomes honestly">
-        Notice how the platform distinguishes <strong>Completed</strong>, <strong>Partial Coverage</strong> (missing worker or parser warnings), and <strong>Failed / Aborted</strong> (e.g., Colima network guardrail). Scanner completion never equals application security — all output counts are unverified candidates awaiting manual triage.
-      </GuidanceCallout>
+      <h1 className="text-2xl font-bold">Assessment jobs</h1>
 
-      {isLoading && <LoadingState label="Loading assessment runs..." />}
-      {error && (
-        <ErrorState
-          message={error instanceof Error ? error.message : 'Unable to fetch run telemetry.'}
-          onRetry={() => refetch()}
-        />
+      {scope.isPending && <p>Loading engagement...</p>}
+
+      {scope.isError && (
+        <p role="alert" className="text-rose-500">
+          {errorMessage(scope.error)}
+        </p>
       )}
 
-      {!isLoading && !error && runs.length === 0 && (
-        <EmptyState
-          title="No assessment runs recorded"
-          description="Queue a demonstration Web or Android run from the Assessment Module Selection page."
-          action={
-            <Link to="/assessments/new">
-              <Button>Select Module</Button>
-            </Link>
-          }
-        />
-      )}
+      {engagement && (
+        <div className="rounded-xl border p-5 space-y-3">
+          <h2 className="font-semibold text-lg">{engagement.name}</h2>
+          <p>Authorization: {engagement.authorizationStatus}</p>
+          <p>Mode: Web source assessment</p>
+          <p className="break-all text-sm">
+            Snapshot: {snapshotId || 'Not bound'}
+          </p>
+          <p className="text-sm break-all">
+            Scope digest: {engagement.scopeDigest}
+          </p>
 
-      {!isLoading && !error && activeRun && (
-        <div className="grid gap-6 xl:grid-cols-12">
-          {/* Left Run Selector */}
-          <div className="xl:col-span-4 space-y-3">
-            <p className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-              Synthetic Runs ({runs.length})
-            </p>
-            {runs.map((run) => (
-              <button
-                key={run.id}
-                type="button"
-                onClick={() => setSelectedId(run.id)}
-                className={cn(
-                  'w-full rounded-xl border p-4 text-left transition-colors cursor-pointer',
-                  activeRun.id === run.id
-                    ? 'border-cyber bg-cyan-500/8'
-                    : 'border-border-subtle bg-card hover:border-border-strong',
-                )}
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <span className="font-mono text-xs font-semibold text-ink-primary">{run.id}</span>
-                  <ModuleBadge module={run.module} />
-                </div>
-                <p className="mt-1.5 text-xs font-medium text-ink-primary">{run.engagementName}</p>
-                <div className="mt-2 flex items-center justify-between text-[11px]">
-                  <Badge
-                    className={
-                      run.status === 'failed'
-                        ? 'border-rose-500/45 bg-rose-500/12 text-rose-700 dark:text-rose-300'
-                        : run.status === 'partial_coverage'
-                          ? 'border-amber-500/45 bg-amber-500/12 text-amber-800 dark:text-amber-300'
-                          : 'border-cyan-500/45 bg-cyan-500/12 text-cyan-800 dark:text-cyan-300'
-                    }
-                  >
-                    {run.status.replace('_', ' ')}
-                  </Badge>
-                  <span className="font-mono text-[10px] text-ink-muted">
-                    {formatDateTime(run.startedAt)}
-                  </span>
-                </div>
-              </button>
+          <div className="grid gap-3 md:grid-cols-2">
+            {scanners.map(([name, purpose]) => (
+              <div key={name} className="rounded-lg border p-3">
+                <strong>{name}</strong>
+                <p className="text-sm text-ink-secondary">{purpose}</p>
+              </div>
             ))}
           </div>
 
-          {/* Right Detailed Stage Telemetry */}
-          <div className="xl:col-span-8 space-y-4">
-            <PartialCoverageBanner
-              variant={activeRun.status === 'failed' ? 'danger' : 'warning'}
-              title={
-                activeRun.status === 'failed'
-                  ? `Run Failed / Safety Gate Aborted (${activeRun.id})`
-                  : activeRun.status === 'partial_coverage'
-                    ? `Partial Coverage Warning (${activeRun.id})`
-                    : `Demonstration Progress Stream (${activeRun.id})`
-              }
-              detail={activeRun.failureOrWarningReason ?? activeRun.coverageSummary}
-            />
+          {isLead && (
+            <>
+              <button
+                type="button"
+                disabled={!canQueue || submission.isPending}
+                onClick={() => submission.mutate()}
+                className="rounded-lg bg-lime-300 text-black px-4 py-2 font-semibold disabled:opacity-40"
+              >
+                {submission.isPending ? 'Submitting...' : 'Queue assessment'}
+              </button>
 
-            <Card>
-              <CardHeader>
-                <div className="flex flex-wrap items-start justify-between gap-3">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <CardTitle className="font-mono">{activeRun.id}</CardTitle>
-                      <ModuleBadge module={activeRun.module} />
-                      <Badge className="border-amber-500/40 bg-amber-500/10 text-amber-800 dark:text-amber-300">
-                        <FlaskConical className="h-3 w-3" aria-hidden="true" />
-                        Synthetic Demo Stream
-                      </Badge>
-                    </div>
-                    <CardDescription className="mt-1">
-                      {activeRun.profileLabel} · Triggered by {activeRun.triggeredBy}
-                    </CardDescription>
-                  </div>
-                  <Link to={`/vulnerabilities?engagement=${activeRun.engagementId}`}>
-                    <Button variant="outline" size="sm">Inspect Candidate Queue</Button>
-                  </Link>
-                </div>
-              </CardHeader>
-              <CardContent className="space-y-5">
-                {/* Summary Counters */}
-                <div className="grid gap-3 sm:grid-cols-4">
-                  <div className="rounded-lg border border-border-subtle bg-elevated/60 p-3">
-                    <p className="text-[11px] text-ink-muted">Mapped Endpoints / Components</p>
-                    <p className="mt-1 font-mono text-xl font-bold tabular-nums text-ink-primary">
-                      {activeRun.totals.endpointsOrComponents}
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-dashed border-amber-500/45 bg-amber-500/8 p-3">
-                    <p className="text-[11px] text-amber-800 dark:text-amber-300">Raw Candidates</p>
-                    <p className="mt-1 font-mono text-xl font-bold tabular-nums text-ink-primary">
-                      {activeRun.totals.candidateFindings}
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-border-subtle bg-elevated/60 p-3">
-                    <p className="text-[11px] text-ink-muted">Analysis Errors</p>
-                    <p className="mt-1 font-mono text-xl font-bold tabular-nums text-rose-600 dark:text-rose-400">
-                      {activeRun.totals.analysisErrors}
-                    </p>
-                  </div>
-                  <div className="rounded-lg border border-border-subtle bg-elevated/60 p-3">
-                    <p className="text-[11px] text-ink-muted">Redacted Leak Signals</p>
-                    <p className="mt-1 font-mono text-xl font-bold tabular-nums text-ink-primary">
-                      {activeRun.totals.redactedLeakSignals}
-                    </p>
-                  </div>
-                </div>
+              <p className="text-sm text-ink-secondary">
+                Submission queues the assessment. A verified worker
+                must claim it before scanning begins.
+              </p>
 
-                {/* Stages List */}
-                <div className="space-y-3">
-                  <h2 className="text-xs font-semibold uppercase tracking-wider text-ink-muted">
-                    Pipeline Stage Telemetry
-                  </h2>
-                  {activeRun.stages.map((stage) => {
-                    const style = STAGE_STYLE[stage.status];
-                    return (
-                      <div
-                        key={stage.id}
-                        className="rounded-xl border border-border-subtle bg-elevated/40 p-4 space-y-2.5"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2">
-                          <div className="flex items-center gap-2">
-                            {stage.status === 'completed' && (
-                              <CheckCircle2 className="h-4 w-4 text-emerald-500" aria-hidden="true" />
-                            )}
-                            {stage.status === 'completed_with_warnings' && (
-                              <AlertTriangle className="h-4 w-4 text-amber-500" aria-hidden="true" />
-                            )}
-                            {stage.status === 'running' && (
-                              <Activity className="h-4 w-4 text-cyber animate-pulse" aria-hidden="true" />
-                            )}
-                            {stage.status === 'failed' && (
-                              <XCircle className="h-4 w-4 text-rose-500" aria-hidden="true" />
-                            )}
-                            {(stage.status === 'queued' || stage.status === 'unavailable') && (
-                              <Clock className="h-4 w-4 text-ink-muted" aria-hidden="true" />
-                            )}
-                            {stage.status === 'skipped' && (
-                              <Slash className="h-4 w-4 text-ink-muted" aria-hidden="true" />
-                            )}
-                            <div>
-                              <p className="text-xs font-semibold text-ink-primary">{stage.name}</p>
-                              <p className="font-mono text-[11px] text-ink-muted">{stage.tool}</p>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2">
-                            {stage.analysisErrors > 0 && (
-                              <Badge className="border-rose-500/40 bg-rose-500/10 text-rose-700 dark:text-rose-300">
-                                {stage.analysisErrors} parser error(s)
-                              </Badge>
-                            )}
-                            <Badge className={style.badge}>{style.label}</Badge>
-                          </div>
-                        </div>
+              {!canQueue && (
+                <p className="text-sm text-ink-secondary">
+                  An active job, unavailable authorization or
+                  missing snapshot prevents submission.
+                </p>
+              )}
+            </>
+          )}
 
-                        <div
-                          role="progressbar"
-                          aria-label={`${stage.name} progress`}
-                          aria-valuenow={stage.progressPercent}
-                          aria-valuemin={0}
-                          aria-valuemax={100}
-                          className="h-1.5 w-full overflow-hidden rounded-full bg-inset"
-                        >
-                          <div
-                            className={cn(
-                              'h-full rounded-full transition-all',
-                              stage.status === 'failed'
-                                ? 'bg-rose-500'
-                                : stage.status === 'completed_with_warnings' || stage.status === 'unavailable'
-                                  ? 'bg-amber-500'
-                                  : stage.status === 'completed'
-                                    ? 'bg-emerald-500'
-                                    : 'bg-cyber',
-                            )}
-                            style={{ width: `${stage.progressPercent}%` }}
-                          />
-                        </div>
+          {submission.isSuccess && (
+            <div role="status" className="text-sm break-all space-y-1">
+              <strong>Assessment queued successfully.</strong>
+              <p>Job ID: {submission.data.id}</p>
+            </div>
+          )}
 
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-ink-secondary">
-                          <span>{stage.message}</span>
-                          <span className="font-mono tabular-nums text-ink-muted">
-                            {stage.candidateEntries !== null ? `${stage.candidateEntries} entries` : 'No entries'}
-                            {stage.durationSec !== null ? ` · ${stage.durationSec}s` : ''}
-                          </span>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </CardContent>
-            </Card>
-          </div>
+          {submission.isError && (
+            <p role="alert" className="text-rose-500">
+              {errorMessage(submission.error)}
+            </p>
+          )}
         </div>
       )}
-    </div>
+
+      <div className="flex items-center justify-between">
+        <h2 className="text-lg font-semibold">Recent assessment jobs</h2>
+        <button
+          type="button"
+          onClick={refresh}
+          className="rounded-lg border px-3 py-2"
+        >
+          Refresh
+        </button>
+      </div>
+
+      {jobs.isPending && <p>Loading assessment jobs...</p>}
+
+      {jobs.isError && (
+        <p role="alert" className="text-rose-500">
+          {errorMessage(jobs.error)}
+        </p>
+      )}
+
+      {jobs.data?.length === 0 && (
+        <p>No assessment jobs have been submitted.</p>
+      )}
+
+      {jobs.data?.map(job => (
+        <article key={job.id} className="rounded-xl border p-4 space-y-2">
+          <div className="flex items-center justify-between">
+            <strong>Web source assessment</strong>
+            <span className="rounded-md border px-3 py-1 capitalize">
+              {job.status}
+            </span>
+          </div>
+
+          <p className="text-sm break-all">Job ID: {job.id}</p>
+          <p className="text-sm break-all">Snapshot: {job.snapshotId}</p>
+          <p className="text-sm">Created: {formatDate(job.createdAt)}</p>
+          <p className="text-sm">Started: {formatDate(job.startedAt)}</p>
+          <p className="text-sm">Finished: {formatDate(job.finishedAt)}</p>
+
+          {job.failureCode && (
+            <p className="text-rose-500">Failure: {job.failureCode}</p>
+          )}
+
+
+          {job.status === 'completed' && (
+            <div className="space-y-4">
+              {canReport && (
+                <Link
+                  to={`/assessments/live?engagement=${engagementId}&report=${job.id}`}
+                  className="inline-block rounded-lg border px-4 py-2 mr-2"
+                >
+                  View assessment report
+                </Link>
+              )}
+
+              <Link
+                to={`/assessments/live?engagement=${engagementId}&job=${job.id}`}
+                className="inline-block rounded-lg bg-lime-300 px-4 py-2 text-black font-medium"
+              >
+                View findings
+              </Link>
+
+              {params.get('job') === job.id && authenticatedUser && (
+                <LiveFindingsPanel
+                  key={`${authenticatedUser.id}:${job.id}`}
+                  engagementId={engagementId}
+                  jobId={job.id}
+                  userId={authenticatedUser.id}
+                  canReview={isLead}
+                />
+              )}
+            </div>
+          )}
+
+          {isLead && job.status === 'queued' && (
+            <button
+              type="button"
+              disabled={cancellation.isPending}
+              onClick={() => {
+                if (window.confirm('Cancel this queued assessment?')) {
+                  cancellation.mutate(job.id);
+                }
+              }}
+              className="rounded-lg border px-3 py-2 text-rose-500"
+            >
+              Cancel assessment
+            </button>
+          )}
+        </article>
+      ))}
+
+      {cancellation.isError && (
+        <p role="alert" className="text-rose-500">
+          {errorMessage(cancellation.error)}
+        </p>
+      )}
+    </section>
   );
 }
+
+export default LiveAssessmentProgressPage;

@@ -2,7 +2,7 @@ import { lazy, Suspense } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { AppStoreProvider } from '@/state/app-store';
-import { AppShell } from '@/components/layout/AppShell';
+import { LiveWorkspaceGate } from '@/components/layout/LiveWorkspaceGate';
 import { LoadingState } from '@/components/shared/StatePanels';
 import { SignInPage } from '@/pages/SignInPage';
 import { EngagementsPage } from '@/pages/EngagementsPage';
@@ -24,7 +24,7 @@ import { UsersRolesPage } from '@/pages/UsersRolesPage';
 import { AuditLogsSettingsPage } from '@/pages/AuditLogsSettingsPage';
 
 const DashboardPage = lazy(() =>
-  import('@/pages/DashboardPage').then((m) => ({ default: m.DashboardPage })),
+  import('@/pages/LiveDashboardPage').then((m) => ({ default: m.LiveDashboardPage })),
 );
 const SourceExplorerPage = lazy(() =>
   import('@/pages/SourceExplorerPage').then((m) => ({ default: m.SourceExplorerPage })),
@@ -50,7 +50,7 @@ export function App() {
             <Route path="/sign-in" element={<SignInPage />} />
 
             {/* Authenticated Workspace Shell (Pages 2–20) */}
-            <Route element={<AppShell />}>
+            <Route element={<LiveWorkspaceGate />}>
               {/* 2. Main Dashboard */}
               <Route
                 path="/"

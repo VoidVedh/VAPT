@@ -1,358 +1,443 @@
-import { useEffect, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { CheckCircle2, FileWarning, ShieldAlert, ShieldCheck } from 'lucide-react';
-import { Button } from '@/components/ui/button';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
-import { Badge } from '@/components/ui/badge';
-import { Input, Label, Select, Textarea } from '@/components/ui/input';
-import { PageHeader } from '@/components/shared/PageHeader';
-import { ErrorState, GuidanceCallout, LoadingState } from '@/components/shared/StatePanels';
-import { scopePolicySchema } from '@/schemas/vapt';
-import { vaptApi } from '@/services/api-client';
-import { useAppStore } from '@/state/app-store';
-import type { EngagementEnvironment } from '@/types/domain';
-import { formatDateTime } from '@/utils/helpers';
+import { useState } from 'react';
+import {
+  Link,
+  useSearchParams,
+} from 'react-router-dom';
+import {
+  useMutation,
+  useQuery,
+  useQueryClient,
+} from '@tanstack/react-query';
 
-const AVAILABLE_MODES = [
-  { id: 'source_sast', label: 'Source SAST (Opengrep)' },
-  { id: 'sca_dependencies', label: 'Dependency SCA (Trivy)' },
-  { id: 'api_discovery', label: 'API Surface Discovery (Noir)' },
-  { id: 'dast_baseline_isolated', label: 'Isolated ZAP DAST Baseline' },
-  { id: 'manual_api_bruno', label: 'Manual API Assertions (Bruno)' },
-  { id: 'android_manifest', label: 'Android Manifest & Component Audit' },
-  { id: 'android_static_sast', label: 'Android Static MASVS SAST' },
-  { id: 'android_jadx_mapping', label: 'JADX Source Mapping' },
-];
+import {
+  Card,
+  CardContent,
+  CardHeader,
+  CardTitle,
+} from '@/components/ui/card';
+
+import { Button } from '@/components/ui/button';
+import { Input, Label } from '@/components/ui/input';
+import { PageHeader } from '@/components/shared/PageHeader';
+
+import {
+  EmptyState,
+  ErrorState,
+  LoadingState,
+} from '@/components/shared/StatePanels';
+
+import { approvalApi } from '@/services/approval-api';
+import {
+  sourceSnapshotApi,
+} from '@/services/source-snapshot-api';
+
+import type {
+  BackendEngagement,
+} from '@/services/engagement-api';
+import type {
+  SourceSnapshot,
+} from '@/services/source-snapshot-api';
+
+import { useAppStore } from '@/state/app-store';
 
 export function ScopeAuthorizationPage() {
-  const [searchParams, setSearchParams] = useSearchParams();
+  const { authenticatedUser } = useAppStore();
+  const [params] = useSearchParams();
   const queryClient = useQueryClient();
-  const { currentUser, workflowMode } = useAppStore();
 
-  const { data, isLoading, error, refetch } = useQuery({
-    queryKey: ['engagements'],
-    queryFn: () => vaptApi.listEngagements(),
-  });
+  const engagementId = params.get('engagement') ?? '';
 
-  const engagements = data?.data ?? [];
-  const requestedId = searchParams.get('engagement');
-  const selected = engagements.find((e) => e.id === requestedId) ?? engagements[0] ?? null;
-
-  const [environment, setEnvironment] = useState<EngagementEnvironment>('staging');
-  const [approvalReference, setApprovalReference] = useState('');
-  const [expiresAt, setExpiresAt] = useState('');
-  const [originsText, setOriginsText] = useState('');
-  const [excludedText, setExcludedText] = useState('');
-  const [modes, setModes] = useState<string[]>([]);
-  const [allowRedirects, setAllowRedirects] = useState(false);
-  const [validationError, setValidationError] = useState<string | null>(null);
-  const [savedBanner, setSavedBanner] = useState<string | null>(null);
-
-  useEffect(() => {
-    if (!selected) return;
-    setEnvironment(selected.scopePolicy.environment);
-    setApprovalReference(selected.scopePolicy.authorization.approvalReference);
-    setExpiresAt((selected.scopePolicy.authorization.expiresAt ?? '').slice(0, 10));
-    setOriginsText(selected.scopePolicy.allowedOrigins.join('\n'));
-    setExcludedText(selected.scopePolicy.excludedPaths.join('\n'));
-    setModes(selected.scopePolicy.allowedAssessmentModes);
-    setAllowRedirects(selected.scopePolicy.allowCrossOriginRedirects);
-    setValidationError(null);
-    setSavedBanner(null);
-  }, [selected]);
-
-  const updateMutation = useMutation({
-    mutationFn: () => {
-      if (!selected) throw new Error('No engagement selected');
-      const allowedOrigins = originsText.split('\n').map((s) => s.trim()).filter(Boolean);
-      const excludedPaths = excludedText.split('\n').map((s) => s.trim()).filter(Boolean);
-      const check = scopePolicySchema.safeParse({
-        engagementId: selected.id,
-        environment,
-        approvalReference,
-        expiresAt,
-        allowedOrigins,
-        excludedPaths,
-        allowedAssessmentModes: modes,
-        allowCrossOriginRedirects: allowRedirects,
-      });
-      if (!check.success) {
-        throw new Error(check.error.issues[0]?.message ?? 'Invalid scope policy.');
-      }
-      return vaptApi.updateScopePolicy(
-        selected.id,
-        {
-          environment,
-          approvalReference,
-          expiresAt: `${expiresAt}T23:59:00Z`,
-          allowedOrigins,
-          excludedPaths,
-          allowedAssessmentModes: modes,
-          allowCrossOriginRedirects: allowRedirects,
-        },
-        currentUser.name,
-        currentUser.role,
-      );
-    },
-    onSuccess: () => {
-      setValidationError(null);
-      setSavedBanner('Scope policy saved to demonstration API store and recorded in Audit Logs.');
-      queryClient.invalidateQueries({ queryKey: ['engagements'] });
-      queryClient.invalidateQueries({ queryKey: ['auditLogs'] });
-    },
-    onError: (err) => {
-      setSavedBanner(null);
-      setValidationError(err instanceof Error ? err.message : 'Validation failed.');
-    },
-  });
-
-  const toggleMode = (modeId: string) => {
-    setModes((prev) =>
-      prev.includes(modeId) ? prev.filter((m) => m !== modeId) : [...prev, modeId],
+  const validId =
+    /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(
+      engagementId,
     );
+
+  const [snapshotId, setSnapshotId] = useState('');
+
+  const scope = useQuery({
+    queryKey: [
+      'live-engagement-scope',
+      authenticatedUser?.id,
+      engagementId,
+    ],
+    queryFn: () => approvalApi.scope(engagementId),
+    enabled: validId && Boolean(authenticatedUser),
+    retry: false,
+    staleTime: 0,
+  });
+
+  const snapshots = useQuery({
+    queryKey: [
+      'live-snapshots',
+      authenticatedUser?.id,
+      engagementId,
+    ],
+    queryFn: () => sourceSnapshotApi.list(engagementId),
+    enabled: validId && Boolean(scope.data),
+    retry: false,
+    staleTime: 0,
+  });
+
+  const refresh = async () => {
+    await Promise.all([
+      queryClient.invalidateQueries({
+        queryKey: ['live-engagement-scope'],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ['live-snapshots'],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ['live-engagements'],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ['live-approvals'],
+      }),
+      queryClient.invalidateQueries({
+        queryKey: ['live-approval-scope'],
+      }),
+    ]);
   };
+
+  const registration = useMutation({
+    mutationFn: (input: {
+      engagement: BackendEngagement;
+      snapshotId: string;
+    }) => sourceSnapshotApi.register(
+      input.engagement,
+      input.snapshotId,
+    ),
+    retry: false,
+    onSuccess: async () => {
+      setSnapshotId('');
+      await refresh();
+    },
+    onError: async () => {
+      await refresh();
+    },
+  });
+
+  const staging = useMutation({
+    mutationFn: (engagement: BackendEngagement) =>
+      sourceSnapshotApi.stage(engagement),
+    retry: false,
+    onSuccess: async () => {
+      setSnapshotId('');
+      await refresh();
+    },
+    onError: refresh,
+  });
+
+  const binding = useMutation({
+    mutationFn: (input: {
+      engagement: BackendEngagement;
+      snapshot: SourceSnapshot;
+    }) => sourceSnapshotApi.bind(
+      input.engagement,
+      input.snapshot,
+    ),
+    retry: false,
+    onSuccess: refresh,
+    onError: refresh,
+  });
+
+  const engagement = scope.data;
+
+  const busy =
+    staging.isPending ||
+    registration.isPending ||
+    binding.isPending ||
+    scope.isFetching ||
+    snapshots.isFetching;
+
+  const canEdit =
+    authenticatedUser?.role === 'pentester' &&
+    Boolean(engagement) &&
+    authenticatedUser.id === engagement?.leadPentesterId &&
+    engagement?.environment === 'lab' &&
+    engagement.modules.includes('web') &&
+    ['active', 'awaiting_approval'].includes(
+      engagement.status,
+    ) &&
+    Date.parse(
+      engagement.scopePolicy.authorization.expiresAt,
+    ) > Date.now() &&
+    !scope.error;
+
+  if (!validId) {
+    return (
+      <EmptyState
+        title="Select an engagement"
+        description="Open source and scope management from the engagement inventory."
+        action={
+          <Link to="/engagements" className="text-cyber">
+            Back to engagements
+          </Link>
+        }
+      />
+    );
+  }
 
   return (
     <div className="space-y-6">
+
       <PageHeader
-        title="Scope & Authorization Policy"
-        description="Enforce allowed origins, excluded paths, Android package boundaries, and written authorization expiry aligned with 00-governance/scope.example.json."
+        title="Source & Scope"
+        description="Register verified source snapshots and bind them to the authorized scope."
         actions={
-          <Link to="/approvals">
-            <Button variant="outline" size="sm">Open Approval Center</Button>
+          <Link to="/engagements" className="text-cyber text-sm">
+            Back to engagements
           </Link>
         }
       />
 
-      <GuidanceCallout title="Why strict scope policies matter">
-        The backend refuses to run automated scanners or promote findings against any host outside <code>allowed_origins</code> or any engagement whose written authorization has expired or lacks sign-off.
-      </GuidanceCallout>
+      {scope.isLoading && (
+        <LoadingState label="Loading engagement scope..." />
+      )}
 
-      {isLoading && <LoadingState label="Loading scope policies..." />}
-      {error && (
+      {scope.error && (
         <ErrorState
-          message={error instanceof Error ? error.message : 'Failed to load scope policies.'}
-          onRetry={() => refetch()}
+          message={scope.error.message}
+          onRetry={() => scope.refetch()}
         />
       )}
 
-      {!isLoading && !error && selected && (
-        <div className="grid gap-6 xl:grid-cols-5">
-          {/* Policy Editor */}
-          <Card className="xl:col-span-3">
+      {engagement && !scope.error && (
+        <>
+          <Card>
             <CardHeader>
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <div>
-                  <CardTitle>Engagement Scope Policy</CardTitle>
-                  <CardDescription>Select an engagement to inspect or update its authorized boundaries.</CardDescription>
-                </div>
-                <Select
-                  aria-label="Select engagement for scope policy"
-                  value={selected.id}
-                  onChange={(e) => setSearchParams({ engagement: e.target.value })}
-                  className="w-64"
-                >
-                  {engagements.map((e) => (
-                    <option key={e.id} value={e.id}>
-                      {e.id} — {e.application}
-                    </option>
-                  ))}
-                </Select>
-              </div>
+              <CardTitle>{engagement.name}</CardTitle>
             </CardHeader>
-            <CardContent className="space-y-4">
-              {validationError && (
-                <p role="alert" className="rounded-lg border border-rose-500/45 bg-rose-500/10 px-3 py-2 text-xs text-rose-600 dark:text-rose-300">
-                  {validationError}
-                </p>
-              )}
-              {savedBanner && (
-                <p role="status" className="rounded-lg border border-emerald-500/45 bg-emerald-500/10 px-3 py-2 text-xs text-emerald-700 dark:text-emerald-300">
-                  {savedBanner}
-                </p>
-              )}
 
-              <div className="grid gap-4 sm:grid-cols-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="scope-env">Environment</Label>
-                  <Select
-                    id="scope-env"
-                    value={environment}
-                    onChange={(e) => setEnvironment(e.target.value as EngagementEnvironment)}
-                  >
-                    <option value="lab">lab</option>
-                    <option value="staging">staging</option>
-                    <option value="pre-production">pre-production</option>
-                    <option value="production-readonly">production-readonly</option>
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="scope-ref">Approval Reference</Label>
-                  <Input
-                    id="scope-ref"
-                    value={approvalReference}
-                    onChange={(e) => setApprovalReference(e.target.value)}
-                    className="font-mono"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="scope-exp">Authorization Expiry</Label>
-                  <Input
-                    id="scope-exp"
-                    type="date"
-                    value={expiresAt}
-                    onChange={(e) => setExpiresAt(e.target.value)}
-                  />
-                </div>
-              </div>
+            <CardContent className="space-y-3 text-sm">
+              <p>
+                Authorization: {engagement.authorizationStatus}
+              </p>
 
-              <div className="grid gap-4 sm:grid-cols-2">
-                <div className="space-y-1.5">
-                  <Label htmlFor="scope-origins">Allowed Origins (1 per line)</Label>
-                  <Textarea
-                    id="scope-origins"
-                    value={originsText}
-                    onChange={(e) => setOriginsText(e.target.value)}
-                    className="font-mono text-xs"
-                  />
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="scope-excluded">Excluded Paths (never scanned)</Label>
-                  <Textarea
-                    id="scope-excluded"
-                    value={excludedText}
-                    onChange={(e) => setExcludedText(e.target.value)}
-                    className="font-mono text-xs"
-                  />
-                </div>
-              </div>
+              <p>
+                Reference: {
+                  engagement.scopePolicy.authorization
+                    .approvalReference
+                }
+              </p>
 
-              <fieldset className="space-y-2">
-                <legend className="text-xs font-semibold text-ink-secondary">
-                  Authorized Assessment Modes
-                </legend>
-                <div className="grid gap-2 sm:grid-cols-2">
-                  {AVAILABLE_MODES.map((m) => (
-                    <label
-                      key={m.id}
-                      className="flex items-center gap-2 rounded-lg border border-border-subtle bg-elevated/50 px-3 py-2 text-xs cursor-pointer"
-                    >
-                      <input
-                        type="checkbox"
-                        checked={modes.includes(m.id)}
-                        onChange={() => toggleMode(m.id)}
-                      />
-                      <span>{m.label}</span>
-                    </label>
-                  ))}
-                </div>
-              </fieldset>
+              <p>
+                Expiry: {
+                  engagement.scopePolicy.authorization.expiresAt
+                }
+              </p>
 
-              <label className="inline-flex items-center gap-2 text-xs text-ink-secondary cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={allowRedirects}
-                  onChange={(e) => setAllowRedirects(e.target.checked)}
-                />
-                <span>Allow cross-origin redirects (`allow_cross_origin_redirects`)</span>
-              </label>
+              <p className="font-semibold">Current scope digest</p>
 
-              <div className="pt-2">
-                <Button onClick={() => updateMutation.mutate()} disabled={updateMutation.isPending}>
-                  {updateMutation.isPending ? 'Saving Policy...' : 'Save Scope Policy'}
-                </Button>
-              </div>
+              <p className="font-mono text-xs break-all">
+                {engagement.scopeDigest}
+              </p>
+
+              <p>
+                {engagement.scopePolicy.sourceSnapshotNote}
+              </p>
             </CardContent>
           </Card>
 
-          {/* Right Status + Schema JSON Preview */}
-          <div className="xl:col-span-2 space-y-4">
+          {canEdit && (
             <Card>
               <CardHeader>
-                <CardTitle>Authorization &amp; Source Verification</CardTitle>
+                <CardTitle>Source submission</CardTitle>
               </CardHeader>
-              <CardContent className="space-y-3 text-xs">
-                <div className="flex items-center justify-between">
-                  <span className="text-ink-secondary">Approval State</span>
-                  {selected.scopePolicy.authorization.approved ? (
-                    <Badge className="border-emerald-500/45 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
-                      <ShieldCheck className="h-3 w-3" aria-hidden="true" />
-                      Approved
-                    </Badge>
-                  ) : (
-                    <Badge className="border-amber-500/45 bg-amber-500/12 text-amber-800 dark:text-amber-300">
-                      <ShieldAlert className="h-3 w-3" aria-hidden="true" />
-                      {selected.scopePolicy.authorization.status.replace('_', ' ')}
-                    </Badge>
-                  )}
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-ink-secondary">Signed By</span>
-                  <span className="font-medium text-ink-primary">
-                    {selected.scopePolicy.authorization.approverName ?? 'Pending Approver'}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between">
-                  <span className="text-ink-secondary">Approved At</span>
-                  <span className="font-mono text-[11px] text-ink-primary">
-                    {formatDateTime(selected.scopePolicy.authorization.approvedAt)}
-                  </span>
-                </div>
 
-                <div className="border-t border-border-subtle pt-3 space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <span className="text-ink-secondary">Source Snapshot</span>
-                    {selected.scopePolicy.sourceSnapshotStatus === 'verified_available' ? (
-                      <Badge className="border-emerald-500/40 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300">
-                        <CheckCircle2 className="h-3 w-3" aria-hidden="true" />
-                        Backend Verified
-                      </Badge>
-                    ) : (
-                      <Badge className="border-dashed border-amber-500/45 bg-amber-500/10 text-amber-800 dark:text-amber-300">
-                        <FileWarning className="h-3 w-3" aria-hidden="true" />
-                        {selected.scopePolicy.sourceSnapshotStatus.replace('_', ' ')}
-                      </Badge>
-                    )}
-                  </div>
-                  <p className="text-[11px] leading-relaxed text-ink-secondary">
-                    {selected.scopePolicy.sourceSnapshotNote}
-                  </p>
-                </div>
-              </CardContent>
-            </Card>
-
-            <Card>
-              <CardHeader>
-                <CardTitle>
-                  {workflowMode === 'professional' ? 'scope.json Policy Payload' : 'Machine-Readable Policy Preview'}
-                </CardTitle>
-                <CardDescription>Matches <code>00-governance/scope.example.json</code> schema v1.</CardDescription>
-              </CardHeader>
               <CardContent>
-                <pre className="max-h-72 overflow-auto rounded-lg border border-border-subtle bg-inset p-3 font-mono text-[11px] leading-relaxed text-ink-primary">
-                  {JSON.stringify(
-                    {
-                      schema_version: 1,
-                      engagement_id: selected.id,
-                      environment,
-                      authorization: {
-                        approved: selected.scopePolicy.authorization.approved,
-                        approval_reference: approvalReference,
-                        expires_at: expiresAt ? `${expiresAt}T23:59:00Z` : null,
-                      },
-                      allowed_origins: originsText.split('\n').map((s) => s.trim()).filter(Boolean),
-                      allowed_assessment_modes: modes,
-                      allow_cross_origin_redirects: allowRedirects,
-                    },
-                    null,
-                    2,
+                <div className="space-y-3">
+                  <p className="text-sm text-ink-secondary">
+                    Stage the authorized repository from
+                    this engagement's private source intake.
+                    Binding and independent approval remain required.
+                  </p>
+
+                  <Button
+                    type="button"
+                    disabled={busy}
+                    onClick={() => {
+                      if (
+                        !busy &&
+                        window.confirm(
+                          'Stage and register the current source commit? This does not approve or execute an assessment.',
+                        )
+                      ) {
+                        registration.reset();
+                        staging.mutate(engagement);
+                      }
+                    }}
+                  >
+                    {staging.isPending
+                      ? 'Preparing source snapshot...'
+                      : 'Stage & register source'}
+                  </Button>
+
+                  {staging.error && (
+                    <p role="alert" className="text-sm text-rose-500">
+                      {staging.error.message}
+                    </p>
                   )}
-                </pre>
+
+                  {staging.isSuccess && (
+                    <p role="status" className="text-sm text-emerald-500">
+                      Source registered successfully. Select the snapshot
+                      below to bind it to the engagement.
+                    </p>
+                  )}
+                </div>
+
+                <details className="mt-5 border-t border-slate-500/25 pt-4">
+                  <summary className="cursor-pointer text-sm">
+                    Register an existing staged snapshot manually
+                  </summary>
+
+                <form
+                  className="space-y-3"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+
+                    if (!busy) {
+                      staging.reset();
+                      registration.mutate({
+                        engagement,
+                        snapshotId,
+                      });
+                    }
+                  }}
+                >
+                  <Label htmlFor="snapshot-id">
+                    Staged source snapshot UUID
+                  </Label>
+
+                  <Input
+                    id="snapshot-id"
+                    required
+                    disabled={busy}
+                    value={snapshotId}
+                    onChange={(event) =>
+                      setSnapshotId(event.target.value)
+                    }
+                  />
+
+                  <Button
+                    type="submit"
+                    disabled={busy || !snapshotId.trim()}
+                  >
+                    Register snapshot
+                  </Button>
+                </form>
+
+                {registration.error && (
+                  <p role="alert" className="mt-3 text-sm text-rose-500">
+                    {registration.error.message}
+                  </p>
+                )}
+
+                {registration.isSuccess && (
+                  <p role="status" className="mt-3 text-sm text-emerald-500">
+                    Snapshot registered successfully.
+                  </p>
+                )}
+                </details>
               </CardContent>
             </Card>
-          </div>
-        </div>
+          )}
+
+          {snapshots.isLoading && (
+            <LoadingState label="Loading registered snapshots..." />
+          )}
+
+          {snapshots.error && (
+            <ErrorState
+              message={snapshots.error.message}
+              onRetry={() => snapshots.refetch()}
+            />
+          )}
+
+          <Card>
+            <CardHeader>
+              <CardTitle>Registered source snapshots</CardTitle>
+            </CardHeader>
+
+            <CardContent className="space-y-4">
+
+              {snapshots.data?.length === 0 && (
+                <p className="text-sm text-ink-secondary">
+                  No registered snapshots.
+                </p>
+              )}
+
+              {!snapshots.error && snapshots.data?.map(
+                (snapshot) => {
+                  const bound =
+                    engagement.scopePolicy.sourceSnapshot?.id
+                      === snapshot.id;
+
+                  return (
+                    <div
+                      key={snapshot.id}
+                      className="border border-border-subtle rounded-lg p-4 space-y-3 text-sm"
+                    >
+                      <p className="font-semibold">
+                        {bound ? 'Currently bound' : 'Registered'}
+                      </p>
+
+                      <p className="break-all">
+                        ID: {snapshot.id}
+                      </p>
+
+                      <p className="font-mono text-xs break-all">
+                        Commit: {snapshot.gitCommit}
+                      </p>
+
+                      <p className="font-mono text-xs break-all">
+                        Archive SHA-256: {snapshot.archiveSha256}
+                      </p>
+
+                      <p>
+                        Archive size: {
+                          snapshot.archiveSizeBytes.toLocaleString()
+                        } bytes
+                      </p>
+
+                      {canEdit && !bound && (
+                        <>
+                          <p className="text-xs text-ink-secondary">
+                            Binding creates a new scope revision and
+                            invalidates the previous scope approval.
+                          </p>
+
+                          <Button
+                            disabled={busy}
+                            onClick={() => binding.mutate({
+                              engagement,
+                              snapshot,
+                            })}
+                          >
+                            Bind &amp; request approval
+                          </Button>
+                        </>
+                      )}
+                    </div>
+                  );
+                },
+              )}
+
+              {binding.error && (
+                <p role="alert" className="text-sm text-rose-500">
+                  {binding.error.message}
+                </p>
+              )}
+
+              {binding.isSuccess && (
+                <p role="status" className="text-sm text-emerald-500">
+                  Snapshot bound. A new scope approval is required.
+                </p>
+              )}
+
+            </CardContent>
+          </Card>
+        </>
       )}
     </div>
   );

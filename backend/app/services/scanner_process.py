@@ -12,6 +12,37 @@ class ProcessStopUnconfirmed(Exception):
     """Scanner supervisor could not confirm process exit."""
 
 
+class ScannerProcessLeak(Exception):
+    """A surviving scanner descendant was detected and stopped."""
+
+
+def verify_worker_process_cleanup():
+    from app.services.worker_process_guard import (
+        ProcessGuardUnconfirmed,
+        current_process_guard,
+    )
+
+    guard = current_process_guard()
+
+    if guard is None:
+        return
+
+    try:
+        if guard.is_quiescent():
+            return
+
+        guard.terminate_and_confirm()
+
+    except ProcessGuardUnconfirmed:
+        raise ProcessStopUnconfirmed(
+            "Dedicated worker cleanup could not be confirmed."
+        ) from None
+
+    raise ScannerProcessLeak(
+        "Scanner left surviving descendant processes."
+    )
+
+
 def stop_process(process):
     if process.poll() is not None:
         return
@@ -130,4 +161,7 @@ def run_monitored_process(
                 time.sleep(0.2)
 
         finally:
-            stop_process(process)
+            try:
+                stop_process(process)
+            finally:
+                verify_worker_process_cleanup()
