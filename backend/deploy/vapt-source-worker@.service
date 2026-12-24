@@ -1,0 +1,22 @@
+[Unit]
+Description=Authorized VAPT source assessment worker (%i)
+
+[Service]
+Type=simple
+WorkingDirectory=%h/company/VAPT/backend
+
+Environment="PATH=%h/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin"
+Environment=PYTHONUNBUFFERED=1
+
+UMask=0077
+
+ExecStartPre=%h/company/VAPT/backend/.venv/bin/python -m scripts.run_source_worker --check --database-snapshot-id %i
+
+ExecStart=%h/company/VAPT/backend/.venv/bin/python -m scripts.run_source_worker --serve --database-snapshot-id %i --poll-seconds 5 --max-jobs 20
+
+Restart=no
+KillMode=control-group
+TimeoutStopSec=120
+
+[Install]
+WantedBy=default.target
